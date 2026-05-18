@@ -226,8 +226,16 @@ class Scope8CH(QtWidgets.QMainWindow):
             curve = self.plot.plot(pen=pg.mkPen(CHANNEL_COLORS[ch], width=1))
             self.curves.append(curve)
 
-        self.text = pg.TextItem(color=(255, 255, 0), anchor=(0, 0))
-        self.plot.addItem(self.text)
+        # Textos de medición: una columna por canal en la parte superior.
+        self.measure_texts = []
+
+        for ch in range(CH_PHY):
+            txt = pg.TextItem(
+                color=CHANNEL_COLORS[ch],
+                anchor=(0, 0)
+            )
+            self.plot.addItem(txt)
+            self.measure_texts.append(txt)
 
         # Por ahora dejamos visible la escala de CH1 abajo a la izquierda.
         self.ch1_vdiv_text = pg.TextItem(color=(255, 255, 0), anchor=(0, 1))
@@ -722,8 +730,14 @@ class Scope8CH(QtWidgets.QMainWindow):
         margen_y_top = (y_max - y_min) * 0.04
         margen_y_bottom = (y_max - y_min) * 0.015
 
-        # Mediciones CH1 arriba a la izquierda.
-        self.text.setPos(x_min + margen_x, y_max - margen_y_top)
+        # Mediciones de los 8 canales en columnas arriba.
+        x_span = x_max - x_min
+        col_width = x_span / CH_PHY
+
+        for ch, txt in enumerate(self.measure_texts):
+            x_pos = x_min + col_width * ch + margen_x
+            y_pos = y_max - margen_y_top
+            txt.setPos(x_pos, y_pos)
 
         # Escala CH1 abajo a la izquierda.
         self.ch1_vdiv_text.setPos(x_min + margen_x, y_min + margen_y_bottom)
@@ -831,30 +845,41 @@ class Scope8CH(QtWidgets.QMainWindow):
             self.curves[ch].setData(x_plot, y_display)
 
         # =========================
-        # Mediciones CH1
-        # OFF solo oculta la curva, pero NO deja de medir.
+        # Mediciones de los 8 canales
         # =========================
 
-        y_ch1_med = y_visible[:, 0].copy()
+        for ch in range(CH_PHY):
+            coupling = self.channel_coupling[ch]
+            nombre = self.channel_names[ch]
 
-        if self.channel_coupling[0] == "AC":
-            y_ch1_med = y_ch1_med - np.mean(y_ch1_med)
+            if coupling == "OFF":
+                self.measure_texts[ch].setText(
+                    f"{nombre} OFF\n"
+                    f"Vmax: ---\n"
+                    f"Vmin: ---\n"
+                    f"Vpp:  ---\n"
+                    f"Vrms: ---\n"
+                    f"Freq: ---"
+                )
+                continue
 
-        med = calcular_mediciones(y_ch1_med, FS_HZ)
+            y_med = y_visible[:, ch].copy()
 
-        if self.channel_coupling[0] == "OFF":
-            estado_ch1 = "OFF visual"
-        else:
-            estado_ch1 = self.channel_coupling[0]
+            if coupling == "AC":
+                y_med = y_med - np.mean(y_med)
 
-        self.text.setText(
-            f"CH1  {estado_ch1}\n"
-            f"Vmax: {med['vmax']:.3f} V\n"
-            f"Vmin: {med['vmin']:.3f} V\n"
-            f"Vpp: {med['vpp']:.3f} V\n"
-            f"Vrms: {med['vrms_ac']:.3f} V\n"
-            f"Freq: {med['frecuencia']:.2f} Hz\n"
-        )
+            med = calcular_mediciones(y_med, FS_HZ)
+
+            self.measure_texts[ch].setText(
+                f"{nombre} {coupling}\n"
+                f"Vmax: {med['vmax']:.3f} V\n"
+                f"Vmin: {med['vmin']:.3f} V\n"
+                f"Vpp:  {med['vpp']:.3f} V\n"
+                f"Vrms: {med['vrms_ac']:.3f} V\n"
+                f"Freq: {med['frecuencia']:.2f} Hz"
+            )
+
+            self.update_ch1_text_position()
 
     def update_cursor_label(self):
         if not hasattr(self, "cursor_a"):
