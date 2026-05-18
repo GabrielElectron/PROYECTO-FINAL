@@ -15,7 +15,7 @@ from mediciones import calcular_mediciones
 # CONFIGURACIÓN
 # =====================================================
 
-PORT = "COM9"
+PORT = "COM8"
 BAUD = 2000000
 
 SYNC = b"\xA5\x5A\xC3\x3C"
@@ -37,6 +37,7 @@ CHANNEL_OFFSET = 3.0
 # Cantidad inicial de paquetes que no cuentan como pérdida.
 WARMUP_PACKETS = 50
 
+MAX_DISPLAY_POINTS = 2000
 
 # =====================================================
 # READER SERIAL EN HILO SEPARADO
@@ -192,7 +193,7 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.channel_names = [f"CH{i + 1}" for i in range(CH_PHY)]
 
         # Base de tiempo: 10 divisiones horizontales como un osciloscopio clásico.
-        self.time_divisions = 10
+        self.time_divisions = 20
         self.time_per_div = 0.005  # 5 ms/div inicial
 
         self.main_widget = QtWidgets.QWidget()
@@ -244,6 +245,11 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.reader = Reader(PORT, BAUD)
         self.reader.packet.connect(self.on_packet)
         self.reader.start()
+
+        # Refresco visual fijo: no dibujar en cada paquete serial.
+        self.plot_timer = QtCore.QTimer()
+        self.plot_timer.timeout.connect(self.refresh_plot)
+        self.plot_timer.start(33)  # 30 FPS aprox.
 
     def create_side_panel(self):
         panel = QtWidgets.QFrame()
@@ -683,8 +689,6 @@ class Scope8CH(QtWidgets.QMainWindow):
 
             self.wr = end % MAX_POINTS
 
-        # Dibuja usando el contenido actual del buffer.
-        self.refresh_plot()
 
     def get_y_all_from_buffer(self):
         if self.filled:
@@ -708,9 +712,19 @@ class Scope8CH(QtWidgets.QMainWindow):
         # Eje X en milisegundos, empezando en 0 para la ventana visible.
         x = (np.arange(y_visible.shape[0]) / FS_HZ) * 1000.0
 
-        # Graficamos los 8 canales todos centrados en Y = 0.
+        # Reducimos puntos para dibujar más liviano cuando la ventana es grande.
+        step = max(1, y_visible.shape[0] // MAX_DISPLAY_POINTS)
+
+        x_plot = x[::step]
+        y_visible_plot = y_visible[::step, :]
+
         for ch in range(CH_PHY):
-            y = y_visible[:, ch]
+            y = y_visible_plot[:, ch]
+
+           # Prueba temporal: adelantar CH1 una muestra
+            if ch == 0 and len(y) > 1:
+                y = np.roll(y, -1)
+
             coupling = self.channel_coupling[ch]
 
             if coupling == "OFF":
@@ -721,7 +735,7 @@ class Scope8CH(QtWidgets.QMainWindow):
                 y = y - np.mean(y)
 
             y_display = y / self.channel_volts_per_div[ch]
-            self.curves[ch].setData(x, y_display)
+            self.curves[ch].setData(x_plot, y_display)
 
         # =========================
         # Mediciones CH1

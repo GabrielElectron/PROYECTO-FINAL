@@ -9,7 +9,7 @@ import pyqtgraph as pg
 # =========================
 # CONFIG
 # =========================
-PORT = "COM9"
+PORT = "COM8"
 BAUD = 2000000
 
 SYNC = b"\xA5\x5A\xC3\x3C"
