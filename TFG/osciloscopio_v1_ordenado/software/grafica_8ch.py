@@ -234,6 +234,58 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.plot.addItem(self.ch1_vdiv_text)
         self.apply_ch1_vertical_scale()
 
+        # =========================
+        # CURSORES
+        # =========================
+        self.cursor_a = pg.InfiniteLine(
+            pos=1.0,
+            angle=90,
+            movable=True,
+            pen=pg.mkPen((255, 255, 255), width=1, style=QtCore.Qt.PenStyle.DashLine)
+        )
+
+        self.cursor_b = pg.InfiniteLine(
+            pos=3.0,
+            angle=90,
+            movable=True,
+            pen=pg.mkPen((255, 255, 0), width=1, style=QtCore.Qt.PenStyle.DashLine)
+        )
+
+        self.cursor_y_a = pg.InfiniteLine(
+            pos=1.0,
+            angle=0,
+            movable=True,
+            pen=pg.mkPen((255, 255, 255), width=1, style=QtCore.Qt.PenStyle.DashLine)
+        )
+
+        self.cursor_y_b = pg.InfiniteLine(
+            pos=-1.0,
+            angle=0,
+            movable=True,
+            pen=pg.mkPen((255, 255, 0), width=1, style=QtCore.Qt.PenStyle.DashLine)
+        )
+
+        self.plot.addItem(self.cursor_a)
+        self.plot.addItem(self.cursor_b)
+        self.plot.addItem(self.cursor_y_a)
+        self.plot.addItem(self.cursor_y_b)
+
+        self.cursor_text = pg.TextItem(text="", color=(255, 255, 255), anchor=(0, 0))
+        self.plot.addItem(self.cursor_text)
+        self.cursor_text.setVisible(False)
+
+        self.cursor_a.sigPositionChanged.connect(self.update_cursor_label)
+        self.cursor_b.sigPositionChanged.connect(self.update_cursor_label)
+        self.cursor_y_a.sigPositionChanged.connect(self.update_cursor_label)
+        self.cursor_y_b.sigPositionChanged.connect(self.update_cursor_label)
+
+        # Arrancan apagados.
+        self.cursor_a.setVisible(False)
+        self.cursor_b.setVisible(False)
+        self.cursor_y_a.setVisible(False)
+        self.cursor_y_b.setVisible(False)
+        self.cursor_text.setVisible(False)
+
         # Cada vez que cambia el zoom o el desplazamiento,
         # actualizamos la posición de los textos.
         self.plot.getViewBox().sigRangeChanged.connect(self.update_ch1_text_position)
@@ -357,6 +409,7 @@ class Scope8CH(QtWidgets.QMainWindow):
 
         # Debajo de CH7 y CH8 queda la escala horizontal de tiempo.
         col2.addWidget(self.create_time_box())
+        col2.addWidget(self.create_cursors_box())
         col2.addStretch()
 
         channels_layout.addLayout(col1, stretch=1)
@@ -434,6 +487,43 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.lbl_time_window.setStyleSheet("color: #cfcfcf; font-size: 12px;")
         box_layout.addWidget(self.lbl_time_window)
         self.update_time_window_label()
+
+        return box
+    
+    def create_cursors_box(self):
+        box = QtWidgets.QFrame()
+        box.setObjectName("time_box")
+
+        box_layout = QtWidgets.QVBoxLayout(box)
+        box_layout.setContentsMargins(8, 6, 8, 6)
+        box_layout.setSpacing(4)
+
+        title = QtWidgets.QLabel("CURSORES")
+        title.setObjectName("time_title")
+        box_layout.addWidget(title)
+
+        self.btn_cursors = QtWidgets.QPushButton("CURSORES OFF")
+        self.btn_cursors.setCheckable(True)
+        self.btn_cursors.setChecked(False)
+        self.btn_cursors.clicked.connect(self.toggle_cursors)
+        box_layout.addWidget(self.btn_cursors)
+
+        self.lbl_cursor_info = QtWidgets.QLabel(
+            "X1: -- ms\n"
+            "X2: -- ms\n"
+            "Δt: -- ms\n"
+            "1/Δt: -- Hz\n"
+            "\n"
+            "Y1: -- div\n"
+            "Y2: -- div\n"
+            "ΔY: -- div"
+        )
+        self.lbl_cursor_info.setStyleSheet(
+            "color: #ffffff; "
+            "font-size: 11px; "
+            "font-family: Consolas, monospace;"
+        )
+        box_layout.addWidget(self.lbl_cursor_info)
 
         return box
 
@@ -638,6 +728,9 @@ class Scope8CH(QtWidgets.QMainWindow):
         # Escala CH1 abajo a la izquierda.
         self.ch1_vdiv_text.setPos(x_min + margen_x, y_min + margen_y_bottom)
 
+        if hasattr(self, "cursor_text"):
+            self.update_cursor_label()
+
     def on_packet(self, data_i16, seq):
         self.packets += 1
 
@@ -762,6 +855,88 @@ class Scope8CH(QtWidgets.QMainWindow):
             f"Vrms: {med['vrms_ac']:.3f} V\n"
             f"Freq: {med['frecuencia']:.2f} Hz\n"
         )
+
+    def update_cursor_label(self):
+        if not hasattr(self, "cursor_a"):
+            return
+
+        t_a_ms = float(self.cursor_a.value())
+        t_b_ms = float(self.cursor_b.value())
+        dt_ms = abs(t_b_ms - t_a_ms)
+
+        if dt_ms > 0:
+            freq_hz = 1000.0 / dt_ms
+            freq_txt = f"{freq_hz:.2f} Hz"
+        else:
+            freq_txt = "---"
+
+        y_a = float(self.cursor_y_a.value())
+        y_b = float(self.cursor_y_b.value())
+        dy = abs(y_b - y_a)
+
+        text = (
+            f"X1: {t_a_ms:8.3f} ms\n"
+            f"X2: {t_b_ms:8.3f} ms\n"
+            f"Δt: {dt_ms:8.3f} ms\n"
+            f"1/Δt: {freq_txt:>8}\n"
+            f"\n"
+            f"Y1: {y_a:8.3f} div\n"
+            f"Y2: {y_b:8.3f} div\n"
+            f"ΔY: {dy:8.3f} div"
+        )
+
+        # Mostrar los datos en el box CURSORES del panel derecho.
+        if hasattr(self, "lbl_cursor_info"):
+            self.lbl_cursor_info.setText(text)
+
+        # No mostramos texto sobre la gráfica para no tapar mediciones.
+        if hasattr(self, "cursor_text"):
+            self.cursor_text.setVisible(False)
+
+    def toggle_cursors(self):
+        visible = self.btn_cursors.isChecked()
+
+        self.cursor_a.setVisible(visible)
+        self.cursor_b.setVisible(visible)
+        self.cursor_y_a.setVisible(visible)
+        self.cursor_y_b.setVisible(visible)
+
+        # El texto sobre la gráfica queda siempre oculto.
+        if hasattr(self, "cursor_text"):
+            self.cursor_text.setVisible(False)
+
+        if visible:
+            self.btn_cursors.setText("CURSORES ON")
+
+            # Al activar, ubicamos los cursores cerca del centro.
+            x_range, y_range = self.plot.getViewBox().viewRange()
+            x_min, x_max = x_range
+            y_min, y_max = y_range
+
+            x_span = x_max - x_min
+            y_span = y_max - y_min
+
+            self.cursor_a.setValue(x_min + x_span * 0.40)
+            self.cursor_b.setValue(x_min + x_span * 0.60)
+
+            self.cursor_y_a.setValue(y_min + y_span * 0.60)
+            self.cursor_y_b.setValue(y_min + y_span * 0.40)
+
+            self.update_cursor_label()
+        else:
+            self.btn_cursors.setText("CURSORES OFF")
+
+            if hasattr(self, "lbl_cursor_info"):
+                self.lbl_cursor_info.setText(
+                    "X1: -- ms\n"
+                    "X2: -- ms\n"
+                    "Δt: -- ms\n"
+                    "1/Δt: -- Hz\n"
+                    "\n"
+                    "Y1: -- div\n"
+                    "Y2: -- div\n"
+                    "ΔY: -- div"
+                )
 
     def closeEvent(self, event):
         self.reader.stop()
