@@ -418,6 +418,7 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.rb_dc = []
         self.rb_off = []
         self.btn_rms = []
+        self.btn_fft = []
         self.combo_vdiv = []
 
         channels_layout = QtWidgets.QHBoxLayout()
@@ -483,11 +484,7 @@ class Scope8CH(QtWidgets.QMainWindow):
         radio_layout.addWidget(rb_off)
         box_layout.addLayout(radio_layout)
 
-        btn_rms = QtWidgets.QPushButton("RMS")
-        btn_rms.setCheckable(True)
-        btn_rms.setChecked(False)
-        btn_rms.clicked.connect(lambda checked, canal=ch: self.toggle_channel_rms(canal))
-        btn_rms.setStyleSheet("""
+        button_style = """
             QPushButton {
                 background-color: #202020;
                 color: white;
@@ -505,8 +502,27 @@ class Scope8CH(QtWidgets.QMainWindow):
             QPushButton:hover {
                 border: 1px solid #ffffff;
             }
-        """)
-        box_layout.addWidget(btn_rms)
+        """
+
+        btn_rms = QtWidgets.QPushButton("RMS")
+        btn_rms.setCheckable(True)
+        btn_rms.setChecked(False)
+        btn_rms.clicked.connect(lambda checked, canal=ch: self.toggle_channel_rms(canal))
+        btn_rms.setStyleSheet(button_style)
+
+        btn_fft = QtWidgets.QPushButton("FFT")
+        btn_fft.setCheckable(True)
+        btn_fft.setChecked(False)
+        btn_fft.clicked.connect(lambda checked, canal=ch: self.toggle_channel_fft(canal))
+        btn_fft.setStyleSheet(button_style)
+
+        measure_layout = QtWidgets.QHBoxLayout()
+        measure_layout.setContentsMargins(0, 0, 0, 0)
+        measure_layout.setSpacing(4)
+        measure_layout.addWidget(btn_rms, 1)
+        measure_layout.addWidget(btn_fft, 1)
+
+        box_layout.addLayout(measure_layout)
 
         combo = QtWidgets.QComboBox()
         combo.setObjectName("vdiv_combo")
@@ -519,6 +535,7 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.rb_dc.append(rb_dc)
         self.rb_off.append(rb_off)
         self.btn_rms.append(btn_rms)
+        self.btn_fft.append(btn_fft)
         self.combo_vdiv.append(combo)
 
         return box
@@ -698,6 +715,9 @@ class Scope8CH(QtWidgets.QMainWindow):
         print(f"{self.channel_names[ch]} RMS: {estado}")
 
         self.refresh_plot()
+
+    def toggle_channel_fft(self, ch):
+        print(f"{self.channel_names[ch]} FFT: {'ON' if self.btn_fft[ch].isChecked() else 'OFF'}")
 
     def update_channel_volts_per_div(self, ch, text):
         self.channel_volts_per_div[ch] = self.parse_volts_per_div(text)
