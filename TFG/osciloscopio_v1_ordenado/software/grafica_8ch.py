@@ -192,6 +192,10 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.channel_volts_per_div = [1.0] * CH_PHY
         self.channel_names = [f"CH{i + 1}" for i in range(CH_PHY)]
 
+
+        # Estado RMS independiente por canal.
+        self.channel_rms_enabled = [False] * CH_PHY
+
         # Base de tiempo: 10 divisiones horizontales como un osciloscopio clásico.
         self.time_divisions = 20
         self.time_per_div = 0.005  # 5 ms/div inicial
@@ -225,6 +229,26 @@ class Scope8CH(QtWidgets.QMainWindow):
         for ch in range(CH_PHY):
             curve = self.plot.plot(pen=pg.mkPen(CHANNEL_COLORS[ch], width=1))
             self.curves.append(curve)
+
+        # Líneas RMS independientes por canal.
+        self.rms_lines = []
+        self.rms_texts = []
+
+        for ch in range(CH_PHY):
+            rms_line = self.plot.plot(
+                pen=pg.mkPen(CHANNEL_COLORS[ch], width=1, style=QtCore.Qt.PenStyle.DashLine)
+            )
+            rms_line.setVisible(False)
+            self.rms_lines.append(rms_line)
+
+            rms_text = pg.TextItem(
+                text="",
+                color=CHANNEL_COLORS[ch],
+                anchor=(1, 0.5)
+            )
+            rms_text.setVisible(False)
+            self.plot.addItem(rms_text)
+            self.rms_texts.append(rms_text)
 
         # Textos de medición: una columna por canal en la parte superior.
         self.measure_texts = []
@@ -393,6 +417,7 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.rb_ac = []
         self.rb_dc = []
         self.rb_off = []
+        self.btn_rms = []
         self.combo_vdiv = []
 
         channels_layout = QtWidgets.QHBoxLayout()
@@ -458,6 +483,31 @@ class Scope8CH(QtWidgets.QMainWindow):
         radio_layout.addWidget(rb_off)
         box_layout.addLayout(radio_layout)
 
+        btn_rms = QtWidgets.QPushButton("RMS")
+        btn_rms.setCheckable(True)
+        btn_rms.setChecked(False)
+        btn_rms.clicked.connect(lambda checked, canal=ch: self.toggle_channel_rms(canal))
+        btn_rms.setStyleSheet("""
+            QPushButton {
+                background-color: #202020;
+                color: white;
+                border: 1px solid #707070;
+                border-radius: 5px;
+                padding: 3px;
+                font-size: 12px;
+                font-weight: bold;
+            }
+            QPushButton:checked {
+                background-color: #145a32;
+                border: 1px solid #2ecc71;
+                color: white;
+            }
+            QPushButton:hover {
+                border: 1px solid #ffffff;
+            }
+        """)
+        box_layout.addWidget(btn_rms)
+
         combo = QtWidgets.QComboBox()
         combo.setObjectName("vdiv_combo")
         combo.addItems(VDIV_OPTIONS)
@@ -468,6 +518,7 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.rb_ac.append(rb_ac)
         self.rb_dc.append(rb_dc)
         self.rb_off.append(rb_off)
+        self.btn_rms.append(btn_rms)
         self.combo_vdiv.append(combo)
 
         return box
@@ -638,6 +689,14 @@ class Scope8CH(QtWidgets.QMainWindow):
             self.channel_coupling[ch] = "OFF"
 
         print(f"{self.channel_names[ch]} coupling: {self.channel_coupling[ch]}")
+        self.refresh_plot()
+
+    def toggle_channel_rms(self, ch):
+        self.channel_rms_enabled[ch] = self.btn_rms[ch].isChecked()
+
+        estado = "ON" if self.channel_rms_enabled[ch] else "OFF"
+        print(f"{self.channel_names[ch]} RMS: {estado}")
+
         self.refresh_plot()
 
     def update_channel_volts_per_div(self, ch, text):
@@ -852,34 +911,61 @@ class Scope8CH(QtWidgets.QMainWindow):
             coupling = self.channel_coupling[ch]
             nombre = self.channel_names[ch]
 
+            # Para medir RMS usamos siempre la señal real del buffer.
+            y_med = y_visible[:, ch].copy()
+
+            # Si el canal está en AC, quitamos la componente continua.
+            # Si está en DC u OFF, dejamos la señal completa.
+            if coupling == "AC":
+                y_med = y_med - np.mean(y_med)
+
+            med = calcular_mediciones(y_med, FS_HZ)
+
+            # RMS calculado sobre la señal correspondiente:
+            # AC -> sin offset
+            # DC/OFF -> con offset
+            vrms_mostrar = float(np.sqrt(np.mean(y_med ** 2)))
+
             if coupling == "OFF":
                 self.measure_texts[ch].setText(
                     f"{nombre} OFF\n"
                     f"Vmax: ---\n"
                     f"Vmin: ---\n"
                     f"Vpp:  ---\n"
-                    f"Vrms: ---\n"
+                    f"Vrms: {vrms_mostrar:.3f} V\n"
                     f"Freq: ---"
                 )
-                continue
+            else:
+                self.measure_texts[ch].setText(
+                    f"{nombre} {coupling}\n"
+                    f"Vmax: {med['vmax']:.3f} V\n"
+                    f"Vmin: {med['vmin']:.3f} V\n"
+                    f"Vpp:  {med['vpp']:.3f} V\n"
+                    f"Vrms: {vrms_mostrar:.3f} V\n"
+                    f"Freq: {med['frecuencia']:.2f} Hz"
+                )
 
-            y_med = y_visible[:, ch].copy()
+            # Dibujar línea RMS si el botón RMS del canal está activado,
+            # incluso si el canal está en OFF.
+            if self.channel_rms_enabled[ch]:
+                y_rms_div = vrms_mostrar / self.channel_volts_per_div[ch]
 
-            if coupling == "AC":
-                y_med = y_med - np.mean(y_med)
+                self.rms_lines[ch].setData(
+                    [x_plot[0], x_plot[-1]],
+                    [y_rms_div, y_rms_div]
+                )
+                self.rms_lines[ch].setVisible(True)
 
-            med = calcular_mediciones(y_med, FS_HZ)
+                self.rms_texts[ch].setText(f"RMS {nombre}")
+                self.rms_texts[ch].setPos(x_plot[-1], y_rms_div)
+                self.rms_texts[ch].setVisible(True)
 
-            self.measure_texts[ch].setText(
-                f"{nombre} {coupling}\n"
-                f"Vmax: {med['vmax']:.3f} V\n"
-                f"Vmin: {med['vmin']:.3f} V\n"
-                f"Vpp:  {med['vpp']:.3f} V\n"
-                f"Vrms: {med['vrms_ac']:.3f} V\n"
-                f"Freq: {med['frecuencia']:.2f} Hz"
-            )
+            else:
+                self.rms_lines[ch].setData([], [])
+                self.rms_lines[ch].setVisible(False)
+                self.rms_texts[ch].setVisible(False)
 
-            self.update_ch1_text_position()
+        self.update_ch1_text_position()
 
     def update_cursor_label(self):
         if not hasattr(self, "cursor_a"):
