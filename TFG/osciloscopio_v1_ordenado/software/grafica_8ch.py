@@ -484,7 +484,11 @@ class Scope8CH(QtWidgets.QMainWindow):
         radio_layout.addWidget(rb_off)
         box_layout.addLayout(radio_layout)
 
-        button_style = """
+        btn_rms = QtWidgets.QPushButton("RMS")
+        btn_rms.setCheckable(True)
+        btn_rms.setChecked(False)
+        btn_rms.clicked.connect(lambda checked, canal=ch: self.toggle_channel_rms(canal))
+        btn_rms.setStyleSheet("""
             QPushButton {
                 background-color: #202020;
                 color: white;
@@ -502,27 +506,8 @@ class Scope8CH(QtWidgets.QMainWindow):
             QPushButton:hover {
                 border: 1px solid #ffffff;
             }
-        """
-
-        btn_rms = QtWidgets.QPushButton("RMS")
-        btn_rms.setCheckable(True)
-        btn_rms.setChecked(False)
-        btn_rms.clicked.connect(lambda checked, canal=ch: self.toggle_channel_rms(canal))
-        btn_rms.setStyleSheet(button_style)
-
-        btn_fft = QtWidgets.QPushButton("FFT")
-        btn_fft.setCheckable(True)
-        btn_fft.setChecked(False)
-        btn_fft.clicked.connect(lambda checked, canal=ch: self.toggle_channel_fft(canal))
-        btn_fft.setStyleSheet(button_style)
-
-        measure_layout = QtWidgets.QHBoxLayout()
-        measure_layout.setContentsMargins(0, 0, 0, 0)
-        measure_layout.setSpacing(4)
-        measure_layout.addWidget(btn_rms, 1)
-        measure_layout.addWidget(btn_fft, 1)
-
-        box_layout.addLayout(measure_layout)
+        """)
+        box_layout.addWidget(btn_rms)
 
         combo = QtWidgets.QComboBox()
         combo.setObjectName("vdiv_combo")
@@ -535,7 +520,6 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.rb_dc.append(rb_dc)
         self.rb_off.append(rb_off)
         self.btn_rms.append(btn_rms)
-        self.btn_fft.append(btn_fft)
         self.combo_vdiv.append(combo)
 
         return box
@@ -715,9 +699,6 @@ class Scope8CH(QtWidgets.QMainWindow):
         print(f"{self.channel_names[ch]} RMS: {estado}")
 
         self.refresh_plot()
-
-    def toggle_channel_fft(self, ch):
-        print(f"{self.channel_names[ch]} FFT: {'ON' if self.btn_fft[ch].isChecked() else 'OFF'}")
 
     def update_channel_volts_per_div(self, ch, text):
         self.channel_volts_per_div[ch] = self.parse_volts_per_div(text)
@@ -1078,12 +1059,107 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.reader.wait(1000)
         event.accept()
 
+class FFTWindow(QtWidgets.QWidget):
+    def __init__(self):
+        super().__init__()
+
+        self.setWindowTitle("FFT")
+        self.setStyleSheet("""
+            QWidget {
+                background-color: white;
+                color: black;
+                font-family: Arial;
+            }
+
+            QLabel {
+                font-size: 32px;
+                font-weight: bold;
+                color: black;
+            }
+        """)
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(80, 80, 80, 80)
+
+        title = QtWidgets.QLabel("VENTANA FFT")
+        title.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+
+        layout.addStretch()
+        layout.addWidget(title)
+        layout.addStretch()
+
+class StartWindow(QtWidgets.QWidget):
+    def __init__(self):
+        super().__init__()
+
+        self.scope_window = None
+        self.fft_window = None
+
+        self.setWindowTitle("Inicio")
+        self.setStyleSheet("""
+            QWidget {
+                background-color: white;
+                color: black;
+                font-family: Arial;
+            }
+            QPushButton {
+                background-color: #202020;
+                color: white;
+                border: 2px solid #707070;
+                border-radius: 10px;
+                padding: 15px;
+                font-size: 22px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                border: 2px solid #ffffff;
+                background-color: #303030;
+            }
+            QPushButton:pressed {
+                background-color: #145a32;
+            }
+        """)
+
+        main_layout = QtWidgets.QVBoxLayout(self)
+        main_layout.setContentsMargins(80, 80, 80, 80)
+
+        main_layout.addStretch()
+
+        buttons_layout = QtWidgets.QHBoxLayout()
+        buttons_layout.setSpacing(40)
+
+        self.btn_open_scope = QtWidgets.QPushButton("ABRIR OSCILOSCOPIO")
+        self.btn_open_scope.setFixedSize(420, 100)
+        self.btn_open_scope.clicked.connect(self.open_scope)
+
+        self.btn_open_fft = QtWidgets.QPushButton("ABRIR FFT")
+        self.btn_open_fft.setFixedSize(420, 100)
+        self.btn_open_fft.clicked.connect(self.open_fft)
+
+        buttons_layout.addStretch()
+        buttons_layout.addWidget(self.btn_open_scope)
+        buttons_layout.addWidget(self.btn_open_fft)
+        buttons_layout.addStretch()
+
+        main_layout.addLayout(buttons_layout)
+
+        main_layout.addStretch()
+
+    def open_scope(self):
+        self.scope_window = Scope8CH()
+        self.scope_window.showMaximized()
+        self.close()
+
+    def open_fft(self):
+        self.fft_window = FFTWindow()
+        self.fft_window.showMaximized()
+        self.close()
 
 def main():
-    app = pg.mkQApp("Osciloscopio v1 - 8 canales")
+    app = QtWidgets.QApplication(sys.argv)
 
-    win = Scope8CH()
-    win.showMaximized()
+    start = StartWindow()
+    start.showMaximized()
 
     sys.exit(app.exec())
 
