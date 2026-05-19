@@ -280,7 +280,7 @@ class Scope8CH(QtWidgets.QMainWindow):
             pos=3.0,
             angle=90,
             movable=True,
-            pen=pg.mkPen((255, 255, 0), width=1, style=QtCore.Qt.PenStyle.DashLine)
+            pen=pg.mkPen((255, 255, 255), width=1, style=QtCore.Qt.PenStyle.DashLine)
         )
 
         self.cursor_y_a = pg.InfiniteLine(
@@ -294,7 +294,7 @@ class Scope8CH(QtWidgets.QMainWindow):
             pos=-1.0,
             angle=0,
             movable=True,
-            pen=pg.mkPen((255, 255, 0), width=1, style=QtCore.Qt.PenStyle.DashLine)
+            pen=pg.mkPen((255, 255, 255), width=1, style=QtCore.Qt.PenStyle.DashLine)
         )
 
         self.plot.addItem(self.cursor_a)
@@ -957,7 +957,11 @@ class Scope8CH(QtWidgets.QMainWindow):
                 self.rms_lines[ch].setVisible(True)
 
                 self.rms_texts[ch].setText(f"RMS {nombre}")
-                self.rms_texts[ch].setPos(x_plot[-1], y_rms_div)
+
+                # Subimos un poquito el texto para que no quede encima de la línea RMS.
+                rms_text_offset = 0.06
+                self.rms_texts[ch].setPos(x_plot[-1], y_rms_div + rms_text_offset)
+
                 self.rms_texts[ch].setVisible(True)
 
             else:
