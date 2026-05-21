@@ -3,36 +3,7 @@ import sys
 from pyqtgraph.Qt import QtWidgets, QtCore
 
 from grafica_8ch import Scope8CH
-
-
-class FFTWindow(QtWidgets.QMainWindow):
-    def __init__(self):
-        super().__init__()
-
-        self.setWindowTitle("FFT")
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: white;
-            }
-
-            QLabel {
-                color: black;
-                font-size: 34px;
-                font-weight: bold;
-            }
-        """)
-
-        central = QtWidgets.QWidget()
-        self.setCentralWidget(central)
-
-        layout = QtWidgets.QVBoxLayout(central)
-        layout.setAlignment(QtCore.Qt.AlignCenter)
-
-        titulo = QtWidgets.QLabel("FFT")
-        titulo.setAlignment(QtCore.Qt.AlignCenter)
-
-        layout.addWidget(titulo)
-
+from fft_scope import FFTScope
 
 class VentanaInicio(QtWidgets.QMainWindow):
     def __init__(self):
@@ -95,7 +66,7 @@ class VentanaInicio(QtWidgets.QMainWindow):
         self.osc_window.showMaximized()
 
     def abrir_fft(self):
-        self.fft_window = FFTWindow()
+        self.fft_window = FFTScope()
         self.fft_window.showMaximized()
 
 
