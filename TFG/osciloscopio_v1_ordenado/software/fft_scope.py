@@ -298,11 +298,23 @@ class FFTScope(QtWidgets.QMainWindow):
         mediciones_layout = QtWidgets.QVBoxLayout(grupo_mediciones)
 
         self.lbl_fundamental = QtWidgets.QLabel("Fundamental: --- Hz")
-        self.lbl_magnitud = QtWidgets.QLabel("Magnitud: ---")
+        self.lbl_magnitud = QtWidgets.QLabel("Magnitud: --- V")
+
+        self.lbl_h3 = QtWidgets.QLabel("H3: --- Hz | --- V")
+        self.lbl_h5 = QtWidgets.QLabel("H5: --- Hz | --- V")
+        self.lbl_h7 = QtWidgets.QLabel("H7: --- Hz | --- V")
+        self.lbl_h9 = QtWidgets.QLabel("H9: --- Hz | --- V")
+
         self.lbl_thd = QtWidgets.QLabel("THD: --- %")
 
         mediciones_layout.addWidget(self.lbl_fundamental)
         mediciones_layout.addWidget(self.lbl_magnitud)
+
+        mediciones_layout.addWidget(self.lbl_h3)
+        mediciones_layout.addWidget(self.lbl_h5)
+        mediciones_layout.addWidget(self.lbl_h7)
+        mediciones_layout.addWidget(self.lbl_h9)
+
         mediciones_layout.addWidget(self.lbl_thd)
 
         panel_layout.addWidget(grupo_mediciones)
@@ -433,9 +445,59 @@ class FFTScope(QtWidgets.QMainWindow):
         frecuencia_fundamental = freqs[indice_fundamental]
         magnitud_fundamental = magnitud[indice_fundamental]
 
-        self.lbl_fundamental.setText(f"Fundamental: {frecuencia_fundamental:.2f} Hz")
-        self.lbl_magnitud.setText(f"Magnitud: {magnitud_fundamental:.3f} V")
-        self.lbl_thd.setText("THD: --- %")
+        # Buscamos armónicos impares típicos de onda cuadrada
+        f3, m3 = self.buscar_armonico(freqs, magnitud, frecuencia_fundamental * 3)
+        f5, m5 = self.buscar_armonico(freqs, magnitud, frecuencia_fundamental * 5)
+        f7, m7 = self.buscar_armonico(freqs, magnitud, frecuencia_fundamental * 7)
+        f9, m9 = self.buscar_armonico(freqs, magnitud, frecuencia_fundamental * 9)
+
+        self.lbl_fundamental.setText(
+            f"Fundamental: {frecuencia_fundamental:.2f} Hz"
+        )
+
+        self.lbl_magnitud.setText(
+            f"Magnitud: {magnitud_fundamental:.3f} V"
+    )
+
+        self.lbl_h3.setText(
+            f"H3: {f3:.2f} Hz | {m3:.3f} V" if f3 is not None else "H3: --- Hz | --- V"
+        )
+
+        self.lbl_h5.setText(
+            f"H5: {f5:.2f} Hz | {m5:.3f} V" if f5 is not None else "H5: --- Hz | --- V"
+        )
+
+        self.lbl_h7.setText(
+            f"H7: {f7:.2f} Hz | {m7:.3f} V" if f7 is not None else "H7: --- Hz | --- V"
+        )
+
+        self.lbl_h9.setText(
+            f"H9: {f9:.2f} Hz | {m9:.3f} V" if f9 is not None else "H9: --- Hz | --- V"
+        )
+
+        # THD aproximado usando H3, H5, H7 y H9
+        if magnitud_fundamental > 0:
+            thd = np.sqrt(m3**2 + m5**2 + m7**2 + m9**2) / magnitud_fundamental * 100
+        else:
+            thd = 0.0
+
+        self.lbl_thd.setText(f"THD: {thd:.2f} %")
+        
+    def buscar_armonico(self, freqs, magnitud, frecuencia_objetivo, ancho_busqueda=20):
+        mascara = (
+            (freqs >= frecuencia_objetivo - ancho_busqueda) &
+            (freqs <= frecuencia_objetivo + ancho_busqueda)
+        )
+
+        if not np.any(mascara):
+            return None, 0.0
+
+        freqs_zona = freqs[mascara]
+        mag_zona = magnitud[mascara]
+
+        idx = np.argmax(mag_zona)
+
+        return freqs_zona[idx], mag_zona[idx]
 
     def calcular_fft_prueba(self):
         # Señal de prueba
