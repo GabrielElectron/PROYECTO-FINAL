@@ -214,7 +214,7 @@ class FFTScope(QtWidgets.QMainWindow):
         # =========================
 
         panel = QtWidgets.QFrame()
-        panel.setFixedWidth(260)
+        panel.setFixedWidth(320)
         panel.setStyleSheet("""
             QFrame {
                 background-color: #f7f7f7;
