@@ -32,6 +32,12 @@ class FFTScope(QtWidgets.QMainWindow):
             QPushButton:hover {
                 background-color: #e0e0e0;
             }
+                           
+            QPushButton:checked {
+                background-color: #0b6b2b;
+                color: white;
+                border: 2px solid #064d1f;
+            }
 
             QComboBox {
                 background-color: white;
@@ -118,6 +124,8 @@ class FFTScope(QtWidgets.QMainWindow):
 
         self.btn_canales = []
 
+        self.canal_seleccionado = 0
+
         for i in range(8):
             btn = QtWidgets.QPushButton(f"CH{i + 1}")
             btn.setCheckable(True)
@@ -125,6 +133,8 @@ class FFTScope(QtWidgets.QMainWindow):
 
             if i == 0:
                 btn.setChecked(True)
+
+            btn.clicked.connect(lambda checked, ch=i: self.seleccionar_canal(ch))
 
             self.btn_canales.append(btn)
 
@@ -174,6 +184,14 @@ class FFTScope(QtWidgets.QMainWindow):
 
         main_layout.addLayout(left_layout)
         main_layout.addWidget(panel)
+
+    def seleccionar_canal(self, canal):
+        self.canal_seleccionado = canal
+
+        for i, btn in enumerate(self.btn_canales):
+            btn.setChecked(i == canal)
+
+        print(f"Canal seleccionado para FFT: CH{canal + 1}")
 
 if __name__ == "__main__":
     import sys
