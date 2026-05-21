@@ -1059,107 +1059,11 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.reader.wait(1000)
         event.accept()
 
-class FFTWindow(QtWidgets.QWidget):
-    def __init__(self):
-        super().__init__()
-
-        self.setWindowTitle("FFT")
-        self.setStyleSheet("""
-            QWidget {
-                background-color: white;
-                color: black;
-                font-family: Arial;
-            }
-
-            QLabel {
-                font-size: 32px;
-                font-weight: bold;
-                color: black;
-            }
-        """)
-
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(80, 80, 80, 80)
-
-        title = QtWidgets.QLabel("VENTANA FFT")
-        title.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
-
-        layout.addStretch()
-        layout.addWidget(title)
-        layout.addStretch()
-
-class StartWindow(QtWidgets.QWidget):
-    def __init__(self):
-        super().__init__()
-
-        self.scope_window = None
-        self.fft_window = None
-
-        self.setWindowTitle("Inicio")
-        self.setStyleSheet("""
-            QWidget {
-                background-color: white;
-                color: black;
-                font-family: Arial;
-            }
-            QPushButton {
-                background-color: #202020;
-                color: white;
-                border: 2px solid #707070;
-                border-radius: 10px;
-                padding: 15px;
-                font-size: 22px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                border: 2px solid #ffffff;
-                background-color: #303030;
-            }
-            QPushButton:pressed {
-                background-color: #145a32;
-            }
-        """)
-
-        main_layout = QtWidgets.QVBoxLayout(self)
-        main_layout.setContentsMargins(80, 80, 80, 80)
-
-        main_layout.addStretch()
-
-        buttons_layout = QtWidgets.QHBoxLayout()
-        buttons_layout.setSpacing(40)
-
-        self.btn_open_scope = QtWidgets.QPushButton("ABRIR OSCILOSCOPIO")
-        self.btn_open_scope.setFixedSize(420, 100)
-        self.btn_open_scope.clicked.connect(self.open_scope)
-
-        self.btn_open_fft = QtWidgets.QPushButton("ABRIR FFT")
-        self.btn_open_fft.setFixedSize(420, 100)
-        self.btn_open_fft.clicked.connect(self.open_fft)
-
-        buttons_layout.addStretch()
-        buttons_layout.addWidget(self.btn_open_scope)
-        buttons_layout.addWidget(self.btn_open_fft)
-        buttons_layout.addStretch()
-
-        main_layout.addLayout(buttons_layout)
-
-        main_layout.addStretch()
-
-    def open_scope(self):
-        self.scope_window = Scope8CH()
-        self.scope_window.showMaximized()
-        self.close()
-
-    def open_fft(self):
-        self.fft_window = FFTWindow()
-        self.fft_window.showMaximized()
-        self.close()
-
 def main():
     app = QtWidgets.QApplication(sys.argv)
 
-    start = StartWindow()
-    start.showMaximized()
+    win = Scope8CH()
+    win.showMaximized()
 
     sys.exit(app.exec())
 
