@@ -1,5 +1,106 @@
-from pyqtgraph.Qt import QtWidgets, QtCore
+import sys
+import struct
+import time
+
+import serial
+import numpy as np
 import pyqtgraph as pg
+from pyqtgraph.Qt import QtWidgets, QtCore
+
+PORT = "COM8"
+BAUD = 2000000
+
+SYNC = b"\xA5\x5A\xC3\x3C"
+HDR_LEN = 10
+
+CH_PHY = 8
+BYTES_PER_FRAME = 16
+MAX_FRAMES = 4096
+
+V_RANGE = 10.0
+ADC_SCALE = V_RANGE / 32768.0
+
+FS_HZ = 32000
+MAX_POINTS = FS_HZ * 2
+
+class Reader(QtCore.QThread):
+    packet = QtCore.Signal(object, int)
+
+    def __init__(self, port, baud):
+        super().__init__()
+
+        self.ser = serial.Serial(port, baud, timeout=0.2)
+        time.sleep(1.0)
+        self.ser.reset_input_buffer()
+        self.ser.reset_output_buffer()
+
+        self.buf = bytearray()
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+        try:
+            self.ser.cancel_read()
+        except Exception:
+            pass
+
+    def run(self):
+        while self.running:
+            chunk = self.ser.read(65536)
+
+            if chunk:
+                self.buf += chunk
+
+                if len(self.buf) > 262144:
+                    self.buf = self.buf[-4096:]
+
+            while True:
+                idx = self.buf.find(SYNC)
+
+                if idx < 0:
+                    if len(self.buf) > 262144:
+                        self.buf = self.buf[-64:]
+                    break
+
+                if idx > 0:
+                    del self.buf[:idx]
+
+                if len(self.buf) < HDR_LEN:
+                    break
+
+                try:
+                    seq = struct.unpack_from("<I", self.buf, 4)[0]
+                    frames = struct.unpack_from("<H", self.buf, 8)[0]
+                except struct.error:
+                    break
+
+                if frames == 0 or frames > MAX_FRAMES:
+                    del self.buf[:1]
+                    continue
+
+                pkt_len = HDR_LEN + frames * BYTES_PER_FRAME
+
+                if len(self.buf) < pkt_len:
+                    break
+
+                payload = bytes(self.buf[HDR_LEN:pkt_len])
+                del self.buf[:pkt_len]
+
+                data = np.frombuffer(payload, dtype=">i2")
+
+                if data.size != frames * CH_PHY:
+                    continue
+
+                data = data.reshape(frames, CH_PHY)
+
+                self.packet.emit(data, seq)
+
+        try:
+            self.ser.reset_input_buffer()
+            self.ser.close()
+        except Exception:
+            pass
 
 
 class FFTScope(QtWidgets.QMainWindow):
@@ -7,6 +108,16 @@ class FFTScope(QtWidgets.QMainWindow):
         super().__init__()
 
         self.setWindowTitle("Osciloscopio FFT")
+
+        self.buffer = np.zeros((MAX_POINTS, CH_PHY), dtype=np.float32)
+        self.wr = 0
+        self.filled = False
+
+        self.reader = None
+        self.lectura_activa = False
+
+        self.reader = None
+        self.lectura_activa = False
 
         self.setStyleSheet("""
             QMainWindow {
@@ -116,7 +227,10 @@ class FFTScope(QtWidgets.QMainWindow):
         panel_layout.setSpacing(10)
 
         self.btn_run = QtWidgets.QPushButton("RUN")
+        self.btn_run.setCheckable(True)
+        self.btn_run.setChecked(False)
         self.btn_run.setMinimumHeight(50)
+        self.btn_run.clicked.connect(self.toggle_run)
         panel_layout.addWidget(self.btn_run)
 
         grupo_canales = QtWidgets.QGroupBox("CANAL")
@@ -158,11 +272,24 @@ class FFTScope(QtWidgets.QMainWindow):
             "0 - 20 kHz",
         ])
 
+        lbl_freq_prueba = QtWidgets.QLabel("Frecuencia de prueba")
+
+        self.spin_freq_prueba = QtWidgets.QDoubleSpinBox()
+        self.spin_freq_prueba.setRange(1, 20000)
+        self.spin_freq_prueba.setValue(280)
+        self.spin_freq_prueba.setSingleStep(10)
+        self.spin_freq_prueba.setSuffix(" Hz")
+
         self.btn_calcular = QtWidgets.QPushButton("CALCULAR FFT")
         self.btn_calcular.setMinimumHeight(45)
+        self.btn_calcular.clicked.connect(self.calcular_fft_prueba)
 
         config_layout.addWidget(lbl_escala)
         config_layout.addWidget(self.cmb_rango)
+
+        config_layout.addWidget(lbl_freq_prueba)
+        config_layout.addWidget(self.spin_freq_prueba)
+
         config_layout.addWidget(self.btn_calcular)
 
         panel_layout.addWidget(grupo_config)
@@ -185,13 +312,198 @@ class FFTScope(QtWidgets.QMainWindow):
         main_layout.addLayout(left_layout)
         main_layout.addWidget(panel)
 
+        self.timer_fft = QtCore.QTimer()
+        self.timer_fft.timeout.connect(self.calcular_fft_real)
+        self.timer_fft.setInterval(200)
+
     def seleccionar_canal(self, canal):
         self.canal_seleccionado = canal
-
+        
         for i, btn in enumerate(self.btn_canales):
             btn.setChecked(i == canal)
 
         print(f"Canal seleccionado para FFT: CH{canal + 1}")
+
+    def toggle_run(self):
+        if self.btn_run.isChecked():
+            self.btn_run.setText("STOP")
+
+            if self.reader is None:
+                try:
+                    self.reader = Reader(PORT, BAUD)
+                    self.reader.packet.connect(self.on_packet)
+                    self.reader.start()
+                except Exception as e:
+                    self.btn_run.setChecked(False)
+                    self.btn_run.setText("RUN")
+                    print("Error abriendo puerto serial:", e)
+                    return
+
+            self.lectura_activa = True
+            self.timer_fft.start()
+
+        else:
+            self.btn_run.setText("RUN")
+            self.lectura_activa = False
+            self.timer_fft.stop()
+
+
+    def on_packet(self, data_i16, seq):
+        if not self.lectura_activa:
+            return
+
+        data_volts = data_i16.astype(np.float32) * ADC_SCALE
+        n = data_volts.shape[0]
+
+        if n >= MAX_POINTS:
+            self.buffer[:, :] = data_volts[-MAX_POINTS:, :]
+            self.wr = 0
+            self.filled = True
+        else:
+            end = self.wr + n
+
+            if end <= MAX_POINTS:
+                self.buffer[self.wr:end, :] = data_volts
+
+                if end == MAX_POINTS:
+                    self.filled = True
+            else:
+                first = MAX_POINTS - self.wr
+                self.buffer[self.wr:, :] = data_volts[:first, :]
+                self.buffer[:end % MAX_POINTS, :] = data_volts[first:]
+                self.filled = True
+
+            self.wr = end % MAX_POINTS
+
+
+    def get_y_all_from_buffer(self):
+        if self.filled:
+            return np.vstack((self.buffer[self.wr:, :], self.buffer[:self.wr, :]))
+
+        return self.buffer[:self.wr, :]
+
+
+    def calcular_fft_real(self):
+        y_all = self.get_y_all_from_buffer()
+
+        if y_all.shape[0] < 1024:
+            return
+
+        canal = self.canal_seleccionado
+        y = y_all[:, canal]
+
+        n = min(4096, y.shape[0])
+        y = y[-n:]
+
+        # Quitamos offset DC para que no domine la FFT.
+        y = y - np.mean(y)
+
+        ventana = np.hanning(n)
+        y_ventaneada = y * ventana
+
+        fft = np.fft.rfft(y_ventaneada)
+        freqs = np.fft.rfftfreq(n, d=1 / FS_HZ)
+
+        magnitud = np.abs(fft) / (n / 2)
+
+        texto_rango = self.cmb_rango.currentText()
+
+        if texto_rango == "0 - 500 Hz":
+            f_max = 500
+        elif texto_rango == "0 - 1 kHz":
+            f_max = 1000
+        elif texto_rango == "0 - 2 kHz":
+            f_max = 2000
+        elif texto_rango == "0 - 5 kHz":
+            f_max = 5000
+        elif texto_rango == "0 - 10 kHz":
+            f_max = 10000
+        else:
+            f_max = 20000
+
+        mascara = freqs <= f_max
+
+        self.curva_fft.setData(freqs[mascara], magnitud[mascara])
+        self.plot_fft.setXRange(0, f_max)
+
+        magnitud_sin_dc = magnitud.copy()
+        magnitud_sin_dc[0] = 0
+
+        indice_fundamental = np.argmax(magnitud_sin_dc)
+        frecuencia_fundamental = freqs[indice_fundamental]
+        magnitud_fundamental = magnitud[indice_fundamental]
+
+        self.lbl_fundamental.setText(f"Fundamental: {frecuencia_fundamental:.2f} Hz")
+        self.lbl_magnitud.setText(f"Magnitud: {magnitud_fundamental:.3f} V")
+        self.lbl_thd.setText("THD: --- %")
+
+    def calcular_fft_prueba(self):
+        # Señal de prueba
+        fs = 32000          # Frecuencia de muestreo: 32 kS/s
+        f_senal = self.spin_freq_prueba.value()
+        n = 4096            # Cantidad de muestras
+
+        t = np.arange(n) / fs
+
+        # Señal con fundamental de 50 Hz y un poco de tercer armónico
+        y = (
+            1.0 * np.sin(2 * np.pi * f_senal * t) +
+            0.25 * np.sin(2 * np.pi * 3 * f_senal * t)
+        )
+
+        # Ventana Hann para mejorar el espectro
+        ventana = np.hanning(n)
+        y_ventaneada = y * ventana
+
+        # FFT real
+        fft = np.fft.rfft(y_ventaneada)
+        freqs = np.fft.rfftfreq(n, d=1 / fs)
+
+        # Magnitud normalizada
+        magnitud = np.abs(fft) / (n / 2)
+
+        # Rango elegido en el combo
+        texto_rango = self.cmb_rango.currentText()
+
+        if texto_rango == "0 - 500 Hz":
+            f_max = 500
+        elif texto_rango == "0 - 1 kHz":
+            f_max = 1000
+        elif texto_rango == "0 - 2 kHz":
+            f_max = 2000
+        elif texto_rango == "0 - 5 kHz":
+            f_max = 5000
+        elif texto_rango == "0 - 10 kHz":
+            f_max = 10000
+        else:
+            f_max = 20000
+
+        mascara = freqs <= f_max
+
+        self.curva_fft.setData(freqs[mascara], magnitud[mascara])
+        self.plot_fft.setXRange(0, f_max)
+
+        # Buscar fundamental ignorando DC
+        magnitud_sin_dc = magnitud.copy()
+        magnitud_sin_dc[0] = 0
+
+        indice_fundamental = np.argmax(magnitud_sin_dc)
+        frecuencia_fundamental = freqs[indice_fundamental]
+        magnitud_fundamental = magnitud[indice_fundamental]
+
+        self.lbl_fundamental.setText(f"Fundamental: {frecuencia_fundamental:.2f} Hz")
+        self.lbl_magnitud.setText(f"Magnitud: {magnitud_fundamental:.3f}")
+        self.lbl_thd.setText("THD: prueba")
+
+    def closeEvent(self, event):
+        self.timer_fft.stop()
+
+        if self.reader is not None:
+            self.reader.stop()
+            self.reader.wait(1000)
+
+        event.accept()
+
 
 if __name__ == "__main__":
     import sys
