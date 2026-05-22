@@ -3,6 +3,10 @@ import sys
 import struct
 import time
 
+import os
+import csv
+from datetime import datetime
+
 import serial
 import numpy as np
 import pyqtgraph as pg
@@ -181,6 +185,14 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.lost_packets = 0
         self.packets = 0
         self.running = True
+
+        # Estado de grabación de ensayos.
+        self.grabando_ensayo = False
+        self.archivo_ensayo = None
+        self.writer_ensayo = None
+        self.t0_ensayo = None
+        self.muestras_grabadas = 0
+        self.ruta_ensayo_actual = None
 
         # Buffer circular: MAX_POINTS muestras por 8 canales.
         self.buffer = np.zeros((MAX_POINTS, CH_PHY), dtype=np.float32)
@@ -413,6 +425,73 @@ class Scope8CH(QtWidgets.QMainWindow):
         self.btn_run_stop.setFixedHeight(40)
         self.btn_run_stop.clicked.connect(self.toggle_run_stop)
         layout.addWidget(self.btn_run_stop)
+
+        # =========================
+        # Grabación de ensayo
+        # =========================
+        self.btn_grabar_ensayo = QtWidgets.QPushButton("GRABAR ENSAYO")
+        self.btn_grabar_ensayo.setFixedHeight(34)
+        self.btn_grabar_ensayo.clicked.connect(self.iniciar_grabacion_ensayo)
+
+        self.btn_detener_ensayo = QtWidgets.QPushButton("DETENER ENSAYO")
+        self.btn_detener_ensayo.setFixedHeight(34)
+        self.btn_detener_ensayo.clicked.connect(self.detener_grabacion_ensayo)
+        self.btn_detener_ensayo.setEnabled(False)
+
+        self.lbl_estado_ensayo = QtWidgets.QLabel("Ensayo: detenido")
+        self.lbl_estado_ensayo.setStyleSheet("""
+            QLabel {
+                color: #ffffff;
+                font-size: 12px;
+                font-weight: bold;
+                padding: 3px;
+            }
+        """)
+
+        self.btn_grabar_ensayo.setStyleSheet("""
+            QPushButton {
+                background-color: #145a32;
+                color: white;
+                border: 1px solid #2ecc71;
+                border-radius: 6px;
+                font-size: 13px;
+                font-weight: bold;
+                padding: 4px;
+            }
+            QPushButton:hover {
+                background-color: #196f3d;
+            }
+            QPushButton:pressed {
+                background-color: #0b3d22;
+            }
+        """)
+
+        self.btn_detener_ensayo.setStyleSheet("""
+            QPushButton {
+                background-color: #7b241c;
+                color: white;
+                border: 1px solid #e74c3c;
+                border-radius: 6px;
+                font-size: 13px;
+                font-weight: bold;
+                padding: 4px;
+            }
+            QPushButton:hover {
+                background-color: #922b21;
+            }
+            QPushButton:pressed {
+                background-color: #641e16;
+            }
+            QPushButton:disabled {
+                background-color: #404040;
+                color: #aaaaaa;
+                border: 1px solid #606060;
+            }
+        """)
+
+        layout.addWidget(self.btn_grabar_ensayo)
+        layout.addWidget(self.btn_detener_ensayo)
+        layout.addWidget(self.lbl_estado_ensayo)
 
         self.rb_ac = []
         self.rb_dc = []
@@ -805,6 +884,89 @@ class Scope8CH(QtWidgets.QMainWindow):
         if hasattr(self, "cursor_text"):
             self.update_cursor_label()
 
+    def iniciar_grabacion_ensayo(self):
+        if self.grabando_ensayo:
+            return
+
+        carpeta = "ensayos_guardados"
+
+        if not os.path.exists(carpeta):
+            os.makedirs(carpeta)
+
+        fecha = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        nombre_archivo = f"ensayo_{fecha}.csv"
+        ruta = os.path.join(carpeta, nombre_archivo)
+
+        self.archivo_ensayo = open(ruta, mode="w", newline="", encoding="utf-8")
+        self.writer_ensayo = csv.writer(self.archivo_ensayo)
+
+        self.writer_ensayo.writerow([
+            "tiempo_s",
+            "ch1", "ch2", "ch3", "ch4",
+            "ch5", "ch6", "ch7", "ch8"
+        ])
+
+        self.grabando_ensayo = True
+        self.t0_ensayo = time.time()
+        self.muestras_grabadas = 0
+        self.ruta_ensayo_actual = ruta
+
+        self.btn_grabar_ensayo.setEnabled(False)
+        self.btn_detener_ensayo.setEnabled(True)
+        self.lbl_estado_ensayo.setText("Ensayo: grabando\n0 muestras")
+
+        print(f"Grabación de ensayo iniciada: {ruta}")
+
+
+    def detener_grabacion_ensayo(self):
+        if not self.grabando_ensayo:
+            return
+
+        self.grabando_ensayo = False
+
+        if self.archivo_ensayo is not None:
+            self.archivo_ensayo.close()
+            self.archivo_ensayo = None
+            self.writer_ensayo = None
+
+        self.btn_grabar_ensayo.setEnabled(True)
+        self.btn_detener_ensayo.setEnabled(False)
+
+        duracion = self.muestras_grabadas / FS_HZ
+
+        self.lbl_estado_ensayo.setText(
+            f"Ensayo: detenido\n"
+            f"{duracion:.2f} s | {self.muestras_grabadas} muestras"
+        )
+
+        print("Grabación de ensayo detenida")
+
+
+    def grabar_muestras_ensayo(self, data_volts):
+        if not self.grabando_ensayo or self.writer_ensayo is None:
+            return
+
+        n = data_volts.shape[0]
+
+        # Tiempo de cada muestra usando la frecuencia real de muestreo.
+        indices = np.arange(self.muestras_grabadas, self.muestras_grabadas + n)
+        tiempos = indices / FS_HZ
+
+        for i in range(n):
+            fila = [f"{tiempos[i]:.6f}"]
+            fila.extend([f"{data_volts[i, ch]:.6f}" for ch in range(CH_PHY)])
+            self.writer_ensayo.writerow(fila)
+
+        self.muestras_grabadas += n
+
+        # Actualizamos el texto cada cierto número de muestras para no cargar la interfaz.
+        if self.muestras_grabadas % 3200 < n:
+            duracion = self.muestras_grabadas / FS_HZ
+            self.lbl_estado_ensayo.setText(
+                f"Ensayo: grabando\n"
+                f"{duracion:.1f} s | {self.muestras_grabadas} muestras"
+            )
+
     def on_packet(self, data_i16, seq):
         self.packets += 1
 
@@ -829,6 +991,9 @@ class Scope8CH(QtWidgets.QMainWindow):
 
         # Conversión de cuentas ADC a voltios.
         data_volts = data_i16.astype(np.float32) * ADC_SCALE
+
+        # Si está activa la grabación, guardamos las muestras reales.
+        self.grabar_muestras_ensayo(data_volts)
 
         n = data_volts.shape[0]
 
@@ -1055,6 +1220,9 @@ class Scope8CH(QtWidgets.QMainWindow):
                 )
 
     def closeEvent(self, event):
+        if self.grabando_ensayo:
+            self.detener_grabacion_ensayo()
+
         self.reader.stop()
         self.reader.wait(1000)
         event.accept()
