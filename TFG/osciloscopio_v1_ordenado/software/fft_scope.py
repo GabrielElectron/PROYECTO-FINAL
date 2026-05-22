@@ -278,19 +278,21 @@ class FFTScope(QtWidgets.QMainWindow):
         mediciones_layout = QtWidgets.QVBoxLayout(grupo_mediciones)
 
         self.lbl_fundamental = QtWidgets.QLabel("Fundamental: --- Hz")
-        self.lbl_magnitud = QtWidgets.QLabel("Magnitud: --- V")
+        self.lbl_magnitud = QtWidgets.QLabel("Vpico fund.: --- V")
 
         self.lbl_h3 = QtWidgets.QLabel("H3: --- Hz | --- V")
         self.lbl_h5 = QtWidgets.QLabel("H5: --- Hz | --- V")
         self.lbl_h7 = QtWidgets.QLabel("H7: --- Hz | --- V")
         self.lbl_h9 = QtWidgets.QLabel("H9: --- Hz | --- V")
         self.lbl_rms_fundamental = QtWidgets.QLabel("RMS fund.: --- V")
+        self.lbl_rms_total = QtWidgets.QLabel("RMS total: --- V")
 
         self.lbl_thd = QtWidgets.QLabel("THD: --- %")
 
         mediciones_layout.addWidget(self.lbl_fundamental)
         mediciones_layout.addWidget(self.lbl_magnitud)
         mediciones_layout.addWidget(self.lbl_rms_fundamental)
+        mediciones_layout.addWidget(self.lbl_rms_total)
 
         mediciones_layout.addWidget(self.lbl_h3)
         mediciones_layout.addWidget(self.lbl_h5)
@@ -391,6 +393,8 @@ class FFTScope(QtWidgets.QMainWindow):
 
         # Quitamos offset DC para que no domine la FFT.
         y = y - np.mean(y)
+        # RMS total de la señal AC, sin offset DC
+        rms_total = np.sqrt(np.mean(y**2))
 
         ventana = np.hanning(n)
         y_ventaneada = y * ventana
@@ -415,10 +419,12 @@ class FFTScope(QtWidgets.QMainWindow):
         magnitud_fundamental = magnitud[indice_fundamental]
         rms_fundamental = magnitud_fundamental / np.sqrt(2)
 
+
         if magnitud_fundamental < 0.02:
             self.lbl_fundamental.setText("Fundamental: --- Hz")
-            self.lbl_magnitud.setText("Magnitud: --- V")
+            self.lbl_magnitud.setText("Vpico fund.: --- V")
             self.lbl_rms_fundamental.setText("RMS fund.: --- V")
+            self.lbl_rms_total.setText("RMS total: --- V")
             self.lbl_h3.setText("H3: --- Hz | --- V")
             self.lbl_h5.setText("H5: --- Hz | --- V")
             self.lbl_h7.setText("H7: --- Hz | --- V")
@@ -439,10 +445,14 @@ class FFTScope(QtWidgets.QMainWindow):
         )
 
         self.lbl_magnitud.setText(
-            f"Magnitud: {magnitud_fundamental:.3f} V"
+            f"Vpico fund.:{magnitud_fundamental:.3f} V"
         )
         
         self.lbl_rms_fundamental.setText(f"RMS fund.: {rms_fundamental:.3f} V")
+
+        self.lbl_rms_total.setText(
+            f"RMS total: {rms_total:.3f} V"
+        )
 
         self.lbl_h3.setText(
             f"H3: {f3:.2f} Hz | {m3:.3f} V" if f3 is not None else "H3: --- Hz | --- V"
