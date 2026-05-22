@@ -284,11 +284,13 @@ class FFTScope(QtWidgets.QMainWindow):
         self.lbl_h5 = QtWidgets.QLabel("H5: --- Hz | --- V")
         self.lbl_h7 = QtWidgets.QLabel("H7: --- Hz | --- V")
         self.lbl_h9 = QtWidgets.QLabel("H9: --- Hz | --- V")
+        self.lbl_rms_fundamental = QtWidgets.QLabel("RMS fund.: --- V")
 
         self.lbl_thd = QtWidgets.QLabel("THD: --- %")
 
         mediciones_layout.addWidget(self.lbl_fundamental)
         mediciones_layout.addWidget(self.lbl_magnitud)
+        mediciones_layout.addWidget(self.lbl_rms_fundamental)
 
         mediciones_layout.addWidget(self.lbl_h3)
         mediciones_layout.addWidget(self.lbl_h5)
@@ -411,10 +413,12 @@ class FFTScope(QtWidgets.QMainWindow):
         indice_fundamental = np.argmax(magnitud_sin_dc)
         frecuencia_fundamental = freqs[indice_fundamental]
         magnitud_fundamental = magnitud[indice_fundamental]
+        rms_fundamental = magnitud_fundamental / np.sqrt(2)
 
         if magnitud_fundamental < 0.02:
             self.lbl_fundamental.setText("Fundamental: --- Hz")
             self.lbl_magnitud.setText("Magnitud: --- V")
+            self.lbl_rms_fundamental.setText("RMS fund.: --- V")
             self.lbl_h3.setText("H3: --- Hz | --- V")
             self.lbl_h5.setText("H5: --- Hz | --- V")
             self.lbl_h7.setText("H7: --- Hz | --- V")
@@ -436,7 +440,9 @@ class FFTScope(QtWidgets.QMainWindow):
 
         self.lbl_magnitud.setText(
             f"Magnitud: {magnitud_fundamental:.3f} V"
-    )
+        )
+        
+        self.lbl_rms_fundamental.setText(f"RMS fund.: {rms_fundamental:.3f} V")
 
         self.lbl_h3.setText(
             f"H3: {f3:.2f} Hz | {m3:.3f} V" if f3 is not None else "H3: --- Hz | --- V"
