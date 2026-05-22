@@ -116,9 +116,6 @@ class FFTScope(QtWidgets.QMainWindow):
         self.reader = None
         self.lectura_activa = False
 
-        self.reader = None
-        self.lectura_activa = False
-
         self.setStyleSheet("""
             QMainWindow {
                 background-color: white;
@@ -269,29 +266,12 @@ class FFTScope(QtWidgets.QMainWindow):
             "0 - 2 kHz",
             "0 - 5 kHz",
             "0 - 10 kHz",
-            "0 - 20 kHz",
+            "0 - 16 kHz"
         ])
-
-        lbl_freq_prueba = QtWidgets.QLabel("Frecuencia de prueba")
-
-        self.spin_freq_prueba = QtWidgets.QDoubleSpinBox()
-        self.spin_freq_prueba.setRange(1, 20000)
-        self.spin_freq_prueba.setValue(280)
-        self.spin_freq_prueba.setSingleStep(10)
-        self.spin_freq_prueba.setSuffix(" Hz")
-
-        self.btn_calcular = QtWidgets.QPushButton("CALCULAR FFT")
-        self.btn_calcular.setMinimumHeight(45)
-        self.btn_calcular.clicked.connect(self.calcular_fft_prueba)
 
         config_layout.addWidget(lbl_escala)
         config_layout.addWidget(self.cmb_rango)
-
-        config_layout.addWidget(lbl_freq_prueba)
-        config_layout.addWidget(self.spin_freq_prueba)
-
-        config_layout.addWidget(self.btn_calcular)
-
+        
         panel_layout.addWidget(grupo_config)
 
         grupo_mediciones = QtWidgets.QGroupBox("MEDICIONES")
@@ -416,23 +396,10 @@ class FFTScope(QtWidgets.QMainWindow):
         fft = np.fft.rfft(y_ventaneada)
         freqs = np.fft.rfftfreq(n, d=1 / FS_HZ)
 
-        magnitud = np.abs(fft) / (n / 2)
+        ganancia_ventana = np.sum(ventana) / n
+        magnitud = np.abs(fft) / ((n / 2) * ganancia_ventana)
 
-        texto_rango = self.cmb_rango.currentText()
-
-        if texto_rango == "0 - 500 Hz":
-            f_max = 500
-        elif texto_rango == "0 - 1 kHz":
-            f_max = 1000
-        elif texto_rango == "0 - 2 kHz":
-            f_max = 2000
-        elif texto_rango == "0 - 5 kHz":
-            f_max = 5000
-        elif texto_rango == "0 - 10 kHz":
-            f_max = 10000
-        else:
-            f_max = 20000
-
+        f_max = self.obtener_fmax()
         mascara = freqs <= f_max
 
         self.curva_fft.setData(freqs[mascara], magnitud[mascara])
@@ -444,6 +411,18 @@ class FFTScope(QtWidgets.QMainWindow):
         indice_fundamental = np.argmax(magnitud_sin_dc)
         frecuencia_fundamental = freqs[indice_fundamental]
         magnitud_fundamental = magnitud[indice_fundamental]
+
+        if magnitud_fundamental < 0.02:
+            self.lbl_fundamental.setText("Fundamental: --- Hz")
+            self.lbl_magnitud.setText("Magnitud: --- V")
+            self.lbl_h3.setText("H3: --- Hz | --- V")
+            self.lbl_h5.setText("H5: --- Hz | --- V")
+            self.lbl_h7.setText("H7: --- Hz | --- V")
+            self.lbl_h9.setText("H9: --- Hz | --- V")
+            self.lbl_thd.setText("THD: --- %")
+            return
+
+
 
         # Buscamos armónicos impares típicos de onda cuadrada
         f3, m3 = self.buscar_armonico(freqs, magnitud, frecuencia_fundamental * 3)
@@ -499,63 +478,6 @@ class FFTScope(QtWidgets.QMainWindow):
 
         return freqs_zona[idx], mag_zona[idx]
 
-    def calcular_fft_prueba(self):
-        # Señal de prueba
-        fs = 32000          # Frecuencia de muestreo: 32 kS/s
-        f_senal = self.spin_freq_prueba.value()
-        n = 4096            # Cantidad de muestras
-
-        t = np.arange(n) / fs
-
-        # Señal con fundamental de 50 Hz y un poco de tercer armónico
-        y = (
-            1.0 * np.sin(2 * np.pi * f_senal * t) +
-            0.25 * np.sin(2 * np.pi * 3 * f_senal * t)
-        )
-
-        # Ventana Hann para mejorar el espectro
-        ventana = np.hanning(n)
-        y_ventaneada = y * ventana
-
-        # FFT real
-        fft = np.fft.rfft(y_ventaneada)
-        freqs = np.fft.rfftfreq(n, d=1 / fs)
-
-        # Magnitud normalizada
-        magnitud = np.abs(fft) / (n / 2)
-
-        # Rango elegido en el combo
-        texto_rango = self.cmb_rango.currentText()
-
-        if texto_rango == "0 - 500 Hz":
-            f_max = 500
-        elif texto_rango == "0 - 1 kHz":
-            f_max = 1000
-        elif texto_rango == "0 - 2 kHz":
-            f_max = 2000
-        elif texto_rango == "0 - 5 kHz":
-            f_max = 5000
-        elif texto_rango == "0 - 10 kHz":
-            f_max = 10000
-        else:
-            f_max = 20000
-
-        mascara = freqs <= f_max
-
-        self.curva_fft.setData(freqs[mascara], magnitud[mascara])
-        self.plot_fft.setXRange(0, f_max)
-
-        # Buscar fundamental ignorando DC
-        magnitud_sin_dc = magnitud.copy()
-        magnitud_sin_dc[0] = 0
-
-        indice_fundamental = np.argmax(magnitud_sin_dc)
-        frecuencia_fundamental = freqs[indice_fundamental]
-        magnitud_fundamental = magnitud[indice_fundamental]
-
-        self.lbl_fundamental.setText(f"Fundamental: {frecuencia_fundamental:.2f} Hz")
-        self.lbl_magnitud.setText(f"Magnitud: {magnitud_fundamental:.3f}")
-        self.lbl_thd.setText("THD: prueba")
 
     def closeEvent(self, event):
         self.timer_fft.stop()
@@ -565,6 +487,22 @@ class FFTScope(QtWidgets.QMainWindow):
             self.reader.wait(1000)
 
         event.accept()
+
+    def obtener_fmax(self):
+        texto_rango = self.cmb_rango.currentText()
+
+        if texto_rango == "0 - 500 Hz":
+            return 500
+        elif texto_rango == "0 - 1 kHz":
+            return 1000
+        elif texto_rango == "0 - 2 kHz":
+            return 2000
+        elif texto_rango == "0 - 5 kHz":
+            return 5000
+        elif texto_rango == "0 - 10 kHz":
+            return 10000
+        else:
+            return 16000
 
 
 if __name__ == "__main__":
