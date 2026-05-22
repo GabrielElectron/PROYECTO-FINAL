@@ -3,6 +3,9 @@
 import sys
 import os
 import csv
+import numpy as np
+import pyqtgraph as pg
+
 from datetime import datetime
 
 from pyqtgraph.Qt import QtWidgets, QtCore
@@ -17,6 +20,7 @@ class VentanaEnsayos(QtWidgets.QMainWindow):
         self.grabando = False
         self.archivo_actual = None
         self.writer_csv = None
+        
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -164,6 +168,76 @@ class VentanaEnsayos(QtWidgets.QMainWindow):
 
         event.accept()
 
+
+class VentanaGraficaEnsayo(QtWidgets.QMainWindow):
+    def __init__(self, ruta_csv):
+        super().__init__()
+
+        self.setWindowTitle("Visualizador de ensayo")
+
+        central = QtWidgets.QWidget()
+        self.setCentralWidget(central)
+
+        layout = QtWidgets.QVBoxLayout(central)
+
+        titulo = QtWidgets.QLabel(f"Ensayo: {os.path.basename(ruta_csv)}")
+        titulo.setAlignment(QtCore.Qt.AlignCenter)
+        titulo.setStyleSheet("""
+            QLabel {
+                font-size: 20px;
+                font-weight: bold;
+                color: black;
+                padding: 8px;
+            }
+        """)
+
+        self.plot = pg.PlotWidget()
+        self.plot.setBackground("w")
+        self.plot.showGrid(x=True, y=True, alpha=0.3)
+        self.plot.setLabel("bottom", "Tiempo", units="s")
+        self.plot.setLabel("left", "Tensión", units="V")
+        self.plot.addLegend()
+
+        layout.addWidget(titulo)
+        layout.addWidget(self.plot)
+
+        self.cargar_csv(ruta_csv)
+
+    def cargar_csv(self, ruta_csv):
+        try:
+            datos = np.genfromtxt(
+                ruta_csv,
+                delimiter=",",
+                names=True,
+                dtype=float
+            )
+
+            tiempo = datos["tiempo_s"]
+
+            colores = [
+                "y", "c", "m", "g",
+                (255, 165, 0), "b", "r", (180, 180, 180)
+            ]
+
+            for i in range(1, 9):
+                nombre_ch = f"ch{i}"
+
+                if nombre_ch in datos.dtype.names:
+                    self.plot.plot(
+                        tiempo,
+                        datos[nombre_ch],
+                        pen=pg.mkPen(colores[i - 1], width=1),
+                        name=f"CH{i}"
+                    )
+
+            self.plot.enableAutoRange()
+
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Error",
+                f"No se pudo abrir el ensayo:\n{e}"
+            )
 
 def main():
     app = QtWidgets.QApplication(sys.argv)
