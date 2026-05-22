@@ -4,7 +4,7 @@ import sys
 from pyqtgraph.Qt import QtWidgets, QtCore
 
 from osci_ventanas import VentanaInicio
-
+from ensayos import VentanaEnsayos
 
 class MenuPrincipal(QtWidgets.QMainWindow):
     def __init__(self):
@@ -12,6 +12,7 @@ class MenuPrincipal(QtWidgets.QMainWindow):
 
         self.setWindowTitle("Menú principal")
         self.ventana_mediciones = None
+        self.ventana_ensayos = None
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -73,6 +74,8 @@ class MenuPrincipal(QtWidgets.QMainWindow):
             }
         """)
 
+        self.btn_ensayos.clicked.connect(self.abrir_ensayos)
+
         main_layout.addWidget(titulo)
         main_layout.addSpacing(50)
 
@@ -98,6 +101,14 @@ class MenuPrincipal(QtWidgets.QMainWindow):
     def abrir_mediciones(self):
         self.ventana_mediciones = VentanaInicio()
         self.ventana_mediciones.showMaximized()
+
+    def abrir_ensayos(self):
+        self.ventana_ensayos = VentanaEnsayos()
+        self.ventana_ensayos.showMaximized()
+
+    def abrir_ensayos(self):
+        self.ventana_ensayos = VentanaEnsayos()
+        self.ventana_ensayos.showMaximized()
 
 
 def main():
