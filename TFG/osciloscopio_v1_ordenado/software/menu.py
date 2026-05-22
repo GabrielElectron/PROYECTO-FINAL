@@ -52,9 +52,9 @@ class MenuPrincipal(QtWidgets.QMainWindow):
 
         self.btn_mediciones.clicked.connect(self.abrir_mediciones)
 
-        self.btn_otro = QtWidgets.QPushButton("⚙️\nOTRO CUADRO")
-        self.btn_otro.setMinimumSize(320, 180)
-        self.btn_otro.setStyleSheet("""
+        self.btn_ensayos = QtWidgets.QPushButton("💾\nENSAYOS")
+        self.btn_ensayos.setMinimumSize(320, 180)
+        self.btn_ensayos.setStyleSheet("""
             QPushButton {
                 font-size: 26px;
                 font-weight: bold;
@@ -81,7 +81,7 @@ class MenuPrincipal(QtWidgets.QMainWindow):
         botones_layout.setSpacing(40)
 
         botones_layout.addWidget(self.btn_mediciones)
-        botones_layout.addWidget(self.btn_otro)
+        botones_layout.addWidget(self.btn_ensayos)
 
         main_layout.addLayout(botones_layout)
 
