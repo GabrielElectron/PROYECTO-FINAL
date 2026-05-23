@@ -24,6 +24,9 @@ class ScopeV2(QtWidgets.QMainWindow):
 
         self.channel_coupling = ["DC"] * CH_PHY
         self.channel_volts_per_div = [1.0] * CH_PHY
+        self.channel_rms_labels = []
+        self.channel_boxes = []
+
         self.channel_names = [f"CH{i + 1}" for i in range(CH_PHY)]
 
         self.setWindowTitle("Osciloscopio V2 - LIVE")
@@ -45,7 +48,7 @@ class ScopeV2(QtWidgets.QMainWindow):
             QLabel {
                 font-size: 28px;
                 font-weight: bold;
-                color: #111111;
+                color: #eeeeee;
             }
         """)
 
@@ -54,15 +57,22 @@ class ScopeV2(QtWidgets.QMainWindow):
         self.subtitulo.setStyleSheet("""
             QLabel {
                 font-size: 16px;
-                color: #777777;
+                color: #aaaaaa;
             }
         """)
 
         self.plot_scope = pg.PlotWidget()
-        self.plot_scope.setBackground("w")
-        self.plot_scope.setLabel("left", "Amplitud", units="V")
-        self.plot_scope.setLabel("bottom", "Tiempo", units="ms")
-        self.plot_scope.showGrid(x=True, y=True)
+        self.plot_scope.setBackground("k")
+
+        self.plot_scope.setLabel("left", "Amplitud", units="V", color="#bbbbbb")
+        self.plot_scope.setLabel("bottom", "Tiempo", units="ms", color="#bbbbbb")
+
+        self.plot_scope.showGrid(x=True, y=True, alpha=0.25)
+
+        self.plot_scope.getAxis("left").setPen(pg.mkPen("#888888"))
+        self.plot_scope.getAxis("bottom").setPen(pg.mkPen("#888888"))
+        self.plot_scope.getAxis("left").setTextPen(pg.mkPen("#bbbbbb"))
+        self.plot_scope.getAxis("bottom").setTextPen(pg.mkPen("#bbbbbb"))
 
         self.channel_colors = [
             (255, 220, 0),     # CH1 amarillo
@@ -94,11 +104,11 @@ class ScopeV2(QtWidgets.QMainWindow):
         # =====================================================
 
         panel = QtWidgets.QFrame()
-        panel.setFixedWidth(310)
+        panel.setFixedWidth(390)
         panel.setStyleSheet("""
             QFrame {
-                background-color: #f7f7f7;
-                border-left: 1px solid #cccccc;
+                background-color: #222222;
+                border-left: 1px solid #555555;
             }
         """)
 
@@ -106,26 +116,30 @@ class ScopeV2(QtWidgets.QMainWindow):
         layout_panel.setSpacing(14)
 
         # Botón RUN
-        self.btn_run = QtWidgets.QPushButton("RUN")
+        self.btn_run = QtWidgets.QPushButton("STOP")
         self.btn_run.setMinimumHeight(48)
         self.btn_run.setStyleSheet("""
             QPushButton {
                 font-size: 16px;
                 font-weight: bold;
-                background-color: #eeeeee;
-                border: 1px solid #999999;
+                color: white;
+                background-color: #087a2f;
+                border: 1px solid #00aa44;
                 border-radius: 6px;
             }
             QPushButton:hover {
-                background-color: #dddddd;
+                background-color: #0a963a;
             }
         """)
         self.btn_run.clicked.connect(self.toggle_run)
 
         layout_panel.addWidget(self.btn_run)
 
-        # Grupo canales
-        grupo_canales = QtWidgets.QGroupBox("CANAL")
+        # =====================================================
+        # CANALES COMPLETOS: CH1 a CH8
+        # =====================================================
+
+        grupo_canales = QtWidgets.QGroupBox("CANALES")
         grupo_canales.setStyleSheet("""
             QGroupBox {
                 font-size: 13px;
@@ -141,20 +155,16 @@ class ScopeV2(QtWidgets.QMainWindow):
 
         self.botones_canales = []
 
-        for ch in range(8):
-            btn = QtWidgets.QPushButton(f"CH{ch + 1}")
-            btn.setMinimumHeight(38)
-            btn.setStyleSheet(self.estilo_boton_canal(False))
-            btn.clicked.connect(lambda checked=False, canal=ch: self.seleccionar_canal(canal))
+        for ch in range(CH_PHY):
+            caja = self.crear_caja_canal(ch)
 
-            self.botones_canales.append(btn)
+            fila = ch % 6
+            columna = ch // 6
 
-            fila = ch // 2
-            columna = ch % 2
-            layout_canales.addWidget(btn, fila, columna)
+            layout_canales.addWidget(caja, fila, columna)
 
         layout_panel.addWidget(grupo_canales)
-
+        
         # Grupo escala
         grupo_escala = QtWidgets.QGroupBox("ESCALA")
         grupo_escala.setStyleSheet("""
@@ -220,18 +230,157 @@ class ScopeV2(QtWidgets.QMainWindow):
 
         self.setStyleSheet("""
             QMainWindow {
-                background-color: white;
+                background-color: #111111;
             }
+
             QWidget {
-                background-color: white;
+                background-color: #111111;
+                color: #dddddd;
+            }
+
+            QLabel {
+                color: #dddddd;
+            }
+
+            QGroupBox {
+                color: #dddddd;
+                font-weight: bold;
+                border: 1px solid #555555;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 15px;
+            }
+
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 10px;
+                padding: 0 4px;
+            }
+
+            QComboBox {
+                background-color: #222222;
+                color: #eeeeee;
+                border: 1px solid #666666;
+                padding: 3px;
+            }
+
+            QPushButton {
+                background-color: #333333;
+                color: #eeeeee;
+                border: 1px solid #666666;
+                border-radius: 6px;
+            }
+
+            QRadioButton {
+                color: #eeeeee;
+                background-color: transparent;
             }
         """)
-
         self.tiempo_ms = 10
         self.seleccionar_canal(0)
 
         if self.fuente_live is not None:
             self.fuente_live.nuevo_bloque.connect(self.recibir_bloque)
+
+    def crear_caja_canal(self, ch):
+        caja = QtWidgets.QFrame()
+        caja.setStyleSheet("""
+            QFrame {
+                background-color: #2a2a2a;
+                border: 1px solid #555555;
+                border-radius: 6px;
+            }
+        """)
+
+        layout = QtWidgets.QVBoxLayout(caja)
+        layout.setSpacing(4)
+
+        titulo = QtWidgets.QLabel(f"CH{ch + 1}")
+        titulo.setStyleSheet(f"""
+            QLabel {{
+                font-size: 15px;
+                font-weight: bold;
+                color: rgb{self.channel_colors[ch]};
+                border: none;
+            }}
+        """)
+
+        layout.addWidget(titulo)
+
+        # -------------------------
+        # AC / DC / OFF
+        # -------------------------
+        fila_coupling = QtWidgets.QHBoxLayout()
+
+        rb_ac = QtWidgets.QRadioButton("AC")
+        rb_dc = QtWidgets.QRadioButton("DC")
+        rb_off = QtWidgets.QRadioButton("OFF")
+
+        rb_dc.setChecked(True)
+
+        rb_ac.toggled.connect(lambda checked, canal=ch: self.set_coupling(canal, "AC", checked))
+        rb_dc.toggled.connect(lambda checked, canal=ch: self.set_coupling(canal, "DC", checked))
+        rb_off.toggled.connect(lambda checked, canal=ch: self.set_coupling(canal, "OFF", checked))
+
+        fila_coupling.addWidget(rb_ac)
+        fila_coupling.addWidget(rb_dc)
+        fila_coupling.addWidget(rb_off)
+
+        layout.addLayout(fila_coupling)
+
+        # -------------------------
+        # RMS
+        # -------------------------
+        lbl_rms = QtWidgets.QLabel("RMS: --- V")
+        lbl_rms.setAlignment(QtCore.Qt.AlignCenter)
+        lbl_rms.setStyleSheet("""
+            QLabel {
+                font-size: 13px;
+                font-weight: bold;
+                color: #eeeeee;
+                background-color: #1a1a1a;
+                border: 1px solid #555555;
+                padding: 3px;
+            }
+        """)
+
+        self.channel_rms_labels.append(lbl_rms)
+        layout.addWidget(lbl_rms)
+
+        # -------------------------
+        # V/div
+        # -------------------------
+        combo_vdiv = QtWidgets.QComboBox()
+        combo_vdiv.addItem("0.1 V/div", 0.1)
+        combo_vdiv.addItem("0.2 V/div", 0.2)
+        combo_vdiv.addItem("0.5 V/div", 0.5)
+        combo_vdiv.addItem("1 V/div", 1.0)
+        combo_vdiv.addItem("2 V/div", 2.0)
+        combo_vdiv.addItem("5 V/div", 5.0)
+        combo_vdiv.addItem("10 V/div", 10.0)
+
+        combo_vdiv.setCurrentIndex(3)
+        combo_vdiv.currentIndexChanged.connect(
+            lambda index, canal=ch, combo=combo_vdiv: self.set_vdiv(canal, combo.currentData())
+        )
+
+        layout.addWidget(combo_vdiv)
+
+        caja.mousePressEvent = lambda event, canal=ch: self.seleccionar_canal(canal)
+
+        self.channel_boxes.append(caja)
+
+        return caja
+    
+    def set_coupling(self, canal, modo, checked):
+        if checked:
+            self.channel_coupling[canal] = modo
+            self.refresh_plot()
+
+
+    def set_vdiv(self, canal, valor):
+        self.channel_volts_per_div[canal] = valor
+        self.refresh_plot()
 
     # =====================================================
     # ESTILOS
@@ -270,8 +419,9 @@ class ScopeV2(QtWidgets.QMainWindow):
             QLabel {
                 font-size: 14px;
                 font-weight: bold;
-                background-color: white;
-                border: 1px solid #dddddd;
+                color: #eeeeee;
+                background-color: #1a1a1a;
+                border: 1px solid #555555;
                 padding: 3px;
             }
         """)
@@ -285,17 +435,57 @@ class ScopeV2(QtWidgets.QMainWindow):
         self.run_activo = not self.run_activo
 
         if self.run_activo:
-            self.btn_run.setText("RUN")
-        else:
             self.btn_run.setText("STOP")
+            self.btn_run.setStyleSheet("""
+                QPushButton {
+                    font-size: 16px;
+                    font-weight: bold;
+                    color: white;
+                    background-color: #087a2f;
+                    border: 1px solid #00aa44;
+                    border-radius: 6px;
+                }
+                QPushButton:hover {
+                    background-color: #0a963a;
+                }
+            """)
+        else:
+            self.btn_run.setText("RUN")
+            self.btn_run.setStyleSheet("""
+                QPushButton {
+                    font-size: 16px;
+                    font-weight: bold;
+                    color: white;
+                    background-color: #444444;
+                    border: 1px solid #777777;
+                    border-radius: 6px;
+                }
+                QPushButton:hover {
+                    background-color: #555555;
+                }
+            """)
 
     def seleccionar_canal(self, canal):
         self.canal_actual = canal
-
-        for i, btn in enumerate(self.botones_canales):
-            btn.setStyleSheet(self.estilo_boton_canal(i == canal))
-
         self.titulo.setText(f"Osciloscopio LIVE | CH{canal + 1}")
+
+        for i, caja in enumerate(self.channel_boxes):
+            if i == canal:
+                caja.setStyleSheet("""
+                    QFrame {
+                        background-color: #1f3b28;
+                        border: 2px solid #00aa44;
+                        border-radius: 6px;
+                    }
+                """)
+            else:
+                caja.setStyleSheet("""
+                    QFrame {
+                        background-color: #2a2a2a;
+                        border: 1px solid #555555;
+                        border-radius: 6px;
+                    }
+                """)
 
     def cambiar_escala_tiempo(self):
         self.tiempo_ms = self.combo_tiempo.currentData()
@@ -384,6 +574,19 @@ class ScopeV2(QtWidgets.QMainWindow):
             y_display = y / self.channel_volts_per_div[ch]
 
             self.curvas[ch].setData(x_plot, y_display)
+
+        for ch in range(CH_PHY):
+            if ch < len(self.channel_rms_labels):
+                y_ch = y_visible[:, ch]
+
+                if self.channel_coupling[ch] == "OFF":
+                    self.channel_rms_labels[ch].setText("RMS: --- V")
+                else:
+                    if self.channel_coupling[ch] == "AC":
+                        y_ch = y_ch - np.mean(y_ch)
+
+                    rms = np.sqrt(np.mean(y_ch ** 2))
+                    self.channel_rms_labels[ch].setText(f"RMS: {rms:.3f} V")
 
         self.plot_scope.setXRange(0, self.tiempo_ms)
 
