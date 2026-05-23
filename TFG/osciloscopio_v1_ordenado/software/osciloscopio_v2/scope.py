@@ -1,4 +1,11 @@
-from pyqtgraph.Qt import QtWidgets
+# scope.py
+
+import numpy as np
+import pyqtgraph as pg
+from pyqtgraph.Qt import QtWidgets, QtCore
+
+
+FS_HZ = 32000
 
 
 class ScopeV2(QtWidgets.QMainWindow):
@@ -6,24 +13,311 @@ class ScopeV2(QtWidgets.QMainWindow):
         super().__init__()
 
         self.fuente_live = fuente_live
+        self.canal_actual = 0
+        self.run_activo = True
 
         self.setWindowTitle("Osciloscopio V2 - LIVE")
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
 
-        layout = QtWidgets.QVBoxLayout()
-        central.setLayout(layout)
+        layout_principal = QtWidgets.QHBoxLayout(central)
 
-        self.label = QtWidgets.QLabel("Osciloscopio LIVE esperando datos...")
-        self.label.setStyleSheet("font-size: 26px; font-weight: bold;")
+        # =====================================================
+        # ZONA IZQUIERDA: GRÁFICA TEMPORAL
+        # =====================================================
 
-        layout.addStretch()
-        layout.addWidget(self.label)
-        layout.addStretch()
+        zona_grafica = QtWidgets.QVBoxLayout()
+
+        self.titulo = QtWidgets.QLabel("Osciloscopio LIVE | CH1")
+        self.titulo.setAlignment(QtCore.Qt.AlignCenter)
+        self.titulo.setStyleSheet("""
+            QLabel {
+                font-size: 28px;
+                font-weight: bold;
+                color: #111111;
+            }
+        """)
+
+        self.subtitulo = QtWidgets.QLabel("Señal en el tiempo")
+        self.subtitulo.setAlignment(QtCore.Qt.AlignCenter)
+        self.subtitulo.setStyleSheet("""
+            QLabel {
+                font-size: 16px;
+                color: #777777;
+            }
+        """)
+
+        self.plot_scope = pg.PlotWidget()
+        self.plot_scope.setBackground("w")
+        self.plot_scope.setLabel("left", "Amplitud", units="V")
+        self.plot_scope.setLabel("bottom", "Tiempo", units="ms")
+        self.plot_scope.showGrid(x=True, y=True)
+
+        self.curva_scope = self.plot_scope.plot(pen=pg.mkPen(width=2))
+
+        zona_grafica.addWidget(self.titulo)
+        zona_grafica.addWidget(self.subtitulo)
+        zona_grafica.addWidget(self.plot_scope)
+
+        layout_principal.addLayout(zona_grafica, stretch=5)
+
+        # =====================================================
+        # PANEL DERECHO
+        # =====================================================
+
+        panel = QtWidgets.QFrame()
+        panel.setFixedWidth(310)
+        panel.setStyleSheet("""
+            QFrame {
+                background-color: #f7f7f7;
+                border-left: 1px solid #cccccc;
+            }
+        """)
+
+        layout_panel = QtWidgets.QVBoxLayout(panel)
+        layout_panel.setSpacing(14)
+
+        # Botón RUN
+        self.btn_run = QtWidgets.QPushButton("RUN")
+        self.btn_run.setMinimumHeight(48)
+        self.btn_run.setStyleSheet("""
+            QPushButton {
+                font-size: 16px;
+                font-weight: bold;
+                background-color: #eeeeee;
+                border: 1px solid #999999;
+                border-radius: 6px;
+            }
+            QPushButton:hover {
+                background-color: #dddddd;
+            }
+        """)
+        self.btn_run.clicked.connect(self.toggle_run)
+
+        layout_panel.addWidget(self.btn_run)
+
+        # Grupo canales
+        grupo_canales = QtWidgets.QGroupBox("CANAL")
+        grupo_canales.setStyleSheet("""
+            QGroupBox {
+                font-size: 13px;
+                font-weight: bold;
+                border: 1px solid #999999;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 15px;
+            }
+        """)
+
+        layout_canales = QtWidgets.QGridLayout(grupo_canales)
+
+        self.botones_canales = []
+
+        for ch in range(8):
+            btn = QtWidgets.QPushButton(f"CH{ch + 1}")
+            btn.setMinimumHeight(38)
+            btn.setStyleSheet(self.estilo_boton_canal(False))
+            btn.clicked.connect(lambda checked=False, canal=ch: self.seleccionar_canal(canal))
+
+            self.botones_canales.append(btn)
+
+            fila = ch // 2
+            columna = ch % 2
+            layout_canales.addWidget(btn, fila, columna)
+
+        layout_panel.addWidget(grupo_canales)
+
+        # Grupo escala
+        grupo_escala = QtWidgets.QGroupBox("ESCALA")
+        grupo_escala.setStyleSheet("""
+            QGroupBox {
+                font-size: 13px;
+                font-weight: bold;
+                border: 1px solid #999999;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 15px;
+            }
+        """)
+
+        layout_escala = QtWidgets.QVBoxLayout(grupo_escala)
+
+        self.combo_tiempo = QtWidgets.QComboBox()
+        self.combo_tiempo.addItem("10 ms", 10)
+        self.combo_tiempo.addItem("20 ms", 20)
+        self.combo_tiempo.addItem("50 ms", 50)
+        self.combo_tiempo.addItem("100 ms", 100)
+
+        self.combo_tiempo.currentIndexChanged.connect(self.cambiar_escala_tiempo)
+
+        layout_escala.addWidget(QtWidgets.QLabel("Ventana de tiempo"))
+        layout_escala.addWidget(self.combo_tiempo)
+
+        layout_panel.addWidget(grupo_escala)
+
+        # Grupo mediciones
+        grupo_mediciones = QtWidgets.QGroupBox("MEDICIONES")
+        grupo_mediciones.setStyleSheet("""
+            QGroupBox {
+                font-size: 13px;
+                font-weight: bold;
+                border: 1px solid #999999;
+                border-radius: 6px;
+                margin-top: 10px;
+                padding-top: 15px;
+            }
+        """)
+
+        layout_med = QtWidgets.QVBoxLayout(grupo_mediciones)
+
+        self.lbl_vmax = self.crear_label_medicion("Vmax: --- V")
+        self.lbl_vmin = self.crear_label_medicion("Vmin: --- V")
+        self.lbl_vpp = self.crear_label_medicion("Vpp: --- V")
+        self.lbl_rms = self.crear_label_medicion("RMS: --- V")
+        self.lbl_media = self.crear_label_medicion("Media: --- V")
+
+        for lbl in [
+            self.lbl_vmax,
+            self.lbl_vmin,
+            self.lbl_vpp,
+            self.lbl_rms,
+            self.lbl_media,
+        ]:
+            layout_med.addWidget(lbl)
+
+        layout_panel.addWidget(grupo_mediciones)
+        layout_panel.addStretch()
+
+        layout_principal.addWidget(panel)
+
+        self.setStyleSheet("""
+            QMainWindow {
+                background-color: white;
+            }
+            QWidget {
+                background-color: white;
+            }
+        """)
+
+        self.tiempo_ms = 10
+        self.seleccionar_canal(0)
 
         if self.fuente_live is not None:
             self.fuente_live.nuevo_bloque.connect(self.recibir_bloque)
 
+    # =====================================================
+    # ESTILOS
+    # =====================================================
+
+    def estilo_boton_canal(self, activo):
+        if activo:
+            return """
+                QPushButton {
+                    font-size: 16px;
+                    font-weight: bold;
+                    color: white;
+                    background-color: #087a2f;
+                    border: 1px solid #055c23;
+                    border-radius: 6px;
+                }
+            """
+        else:
+            return """
+                QPushButton {
+                    font-size: 16px;
+                    font-weight: bold;
+                    color: black;
+                    background-color: #eeeeee;
+                    border: 1px solid #999999;
+                    border-radius: 6px;
+                }
+                QPushButton:hover {
+                    background-color: #dddddd;
+                }
+            """
+
+    def crear_label_medicion(self, texto):
+        lbl = QtWidgets.QLabel(texto)
+        lbl.setStyleSheet("""
+            QLabel {
+                font-size: 14px;
+                font-weight: bold;
+                background-color: white;
+                border: 1px solid #dddddd;
+                padding: 3px;
+            }
+        """)
+        return lbl
+
+    # =====================================================
+    # CONTROLES
+    # =====================================================
+
+    def toggle_run(self):
+        self.run_activo = not self.run_activo
+
+        if self.run_activo:
+            self.btn_run.setText("RUN")
+        else:
+            self.btn_run.setText("STOP")
+
+    def seleccionar_canal(self, canal):
+        self.canal_actual = canal
+
+        for i, btn in enumerate(self.botones_canales):
+            btn.setStyleSheet(self.estilo_boton_canal(i == canal))
+
+        self.titulo.setText(f"Osciloscopio LIVE | CH{canal + 1}")
+
+    def cambiar_escala_tiempo(self):
+        self.tiempo_ms = self.combo_tiempo.currentData()
+
+    # =====================================================
+    # RECEPCIÓN DE DATOS
+    # =====================================================
+
     def recibir_bloque(self, bloque):
-        self.label.setText(f"Osciloscopio recibió bloque: {bloque.shape}")
+        if not self.run_activo:
+            return
+
+        if bloque is None:
+            return
+
+        if bloque.shape[0] == 0:
+            return
+
+        if bloque.shape[1] <= self.canal_actual:
+            return
+
+        y = bloque[:, self.canal_actual]
+
+        n_muestras_mostrar = int((self.tiempo_ms / 1000.0) * FS_HZ)
+
+        if n_muestras_mostrar > len(y):
+            n_muestras_mostrar = len(y)
+
+        y_mostrar = y[-n_muestras_mostrar:]
+
+        x_ms = (np.arange(len(y_mostrar)) / FS_HZ) * 1000.0
+
+        self.curva_scope.setData(x_ms, y_mostrar)
+        self.plot_scope.setXRange(0, self.tiempo_ms)
+
+        self.calcular_mediciones(y_mostrar)
+
+    def calcular_mediciones(self, y):
+        if len(y) == 0:
+            return
+
+        vmax = np.max(y)
+        vmin = np.min(y)
+        vpp = vmax - vmin
+        rms = np.sqrt(np.mean(y ** 2))
+        media = np.mean(y)
+
+        self.lbl_vmax.setText(f"Vmax: {vmax:.3f} V")
+        self.lbl_vmin.setText(f"Vmin: {vmin:.3f} V")
+        self.lbl_vpp.setText(f"Vpp: {vpp:.3f} V")
+        self.lbl_rms.setText(f"RMS: {rms:.3f} V")
+        self.lbl_media.setText(f"Media: {media:.3f} V")

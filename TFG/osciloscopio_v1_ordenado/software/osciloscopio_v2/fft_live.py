@@ -338,28 +338,50 @@ class FFTLiveV2(QtWidgets.QMainWindow):
 
         idx_pico = idx_validos[np.argmax(magnitud[idx_validos])]
         f_fund = freqs[idx_pico]
-        mag_fund = magnitud[idx_pico]
 
+        # =========================
+        # Normalización de magnitud FFT
+        # =========================
+        # Como usamos ventana Hann, corregimos por la ganancia coherente.
+        # Para Hann, la ganancia coherente es aproximadamente 0.5.
+        n = len(y)
+        ganancia_ventana = 0.5
+
+        mag_cruda = magnitud[idx_pico]
+
+        # Estimación de amplitud pico de la fundamental
+        vpico_fund = (2.0 * mag_cruda) / (n * ganancia_ventana)
+
+        # RMS de la fundamental
+        rms_fund = vpico_fund / np.sqrt(2)
+
+        # RMS total en el tiempo
         rms_total = np.sqrt(np.mean(y ** 2))
 
         self.lbl_fundamental.setText(f"Fundamental: {f_fund:.1f} Hz")
-        self.lbl_vpico.setText(f"Vpico fund.: {mag_fund:.2f} V")
-        self.lbl_rms_fund.setText(f"RMS fund.: --- V")
+        self.lbl_vpico.setText(f"Vpico fund.: {vpico_fund:.3f} V")
+        self.lbl_rms_fund.setText(f"RMS fund.: {rms_fund:.3f} V")
         self.lbl_rms_total.setText(f"RMS total: {rms_total:.3f} V")
 
-        self.actualizar_armonico(self.lbl_h3, freqs, magnitud, f_fund, 3)
-        self.actualizar_armonico(self.lbl_h5, freqs, magnitud, f_fund, 5)
-        self.actualizar_armonico(self.lbl_h7, freqs, magnitud, f_fund, 7)
-        self.actualizar_armonico(self.lbl_h9, freqs, magnitud, f_fund, 9)
+        self.actualizar_armonico(self.lbl_h3, freqs, magnitud, f_fund, 3, n, ganancia_ventana)
+        self.actualizar_armonico(self.lbl_h5, freqs, magnitud, f_fund, 5, n, ganancia_ventana)
+        self.actualizar_armonico(self.lbl_h7, freqs, magnitud, f_fund, 7, n, ganancia_ventana)
+        self.actualizar_armonico(self.lbl_h9, freqs, magnitud, f_fund, 9, n, ganancia_ventana)
 
         self.lbl_thd.setText("THD: --- %")
 
-    def actualizar_armonico(self, label, freqs, magnitud, f_fund, n):
-        f_obj = f_fund * n
+    def actualizar_armonico(self, label, freqs, magnitud, f_fund, n_armonico, n_muestras, ganancia_ventana):
+        f_obj = f_fund * n_armonico
 
         if f_obj > self.f_max:
-            label.setText(f"H{n}: --- Hz | --- V")
+            label.setText(f"H{n_armonico}: --- Hz | --- V")
             return
 
         idx = np.argmin(np.abs(freqs - f_obj))
-        label.setText(f"H{n}: {freqs[idx]:.1f} Hz | {magnitud[idx]:.2f} V")
+
+        mag_cruda = magnitud[idx]
+
+        vpico = (2.0 * mag_cruda) / (n_muestras * ganancia_ventana)
+        rms = vpico / np.sqrt(2)
+
+        label.setText(f"H{n_armonico}: {freqs[idx]:.1f} Hz | {rms:.3f} V")
