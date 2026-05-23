@@ -3,6 +3,7 @@
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtWidgets, QtCore
+from grabador_ensayo import GrabadorEnsayo
 
 FS_HZ = 32000
 CH_PHY = 8
@@ -17,6 +18,12 @@ class ScopeV2(QtWidgets.QMainWindow):
         self.fuente_live = fuente_live
         self.canal_actual = 0
         self.run_activo = True
+
+        self.grabador = GrabadorEnsayo(
+        carpeta_base="ensayos_guardados",
+        fs_hz=FS_HZ,
+        ch_phy=CH_PHY
+        )
 
         self.buffer = np.zeros((MAX_POINTS, CH_PHY), dtype=np.float32)
         self.wr = 0
@@ -82,7 +89,7 @@ class ScopeV2(QtWidgets.QMainWindow):
             (255, 0, 255),     # CH5 magenta
             (255, 140, 0),     # CH6 naranja
             (180, 120, 255),   # CH7 violeta
-            (255, 255, 255),   # CH8 blanco/gris
+            (180, 180, 180),   # CH8 blanco/gris
         ]
 
         self.curvas = []
@@ -134,6 +141,67 @@ class ScopeV2(QtWidgets.QMainWindow):
         self.btn_run.clicked.connect(self.toggle_run)
 
         layout_panel.addWidget(self.btn_run)
+
+                # Botón GRABAR ENSAYO
+        self.btn_grabar = QtWidgets.QPushButton("GRABAR ENSAYO")
+        self.btn_grabar.setMinimumHeight(42)
+        self.btn_grabar.setStyleSheet("""
+            QPushButton {
+                font-size: 14px;
+                font-weight: bold;
+                color: white;
+                background-color: #087a2f;
+                border: 1px solid #00aa44;
+                border-radius: 6px;
+            }
+            QPushButton:hover {
+                background-color: #0a963a;
+            }
+        """)
+        self.btn_grabar.clicked.connect(self.iniciar_grabacion)
+
+        layout_panel.addWidget(self.btn_grabar)
+
+
+        # Botón DETENER ENSAYO
+        self.btn_detener_grabacion = QtWidgets.QPushButton("DETENER ENSAYO")
+        self.btn_detener_grabacion.setMinimumHeight(42)
+        self.btn_detener_grabacion.setEnabled(False)
+        self.btn_detener_grabacion.setStyleSheet("""
+            QPushButton {
+                font-size: 14px;
+                font-weight: bold;
+                color: #dddddd;
+                background-color: #444444;
+                border: 1px solid #777777;
+                border-radius: 6px;
+            }
+            QPushButton:disabled {
+                color: #999999;
+                background-color: #333333;
+                border: 1px solid #555555;
+            }
+            QPushButton:hover {
+                background-color: #555555;
+            }
+        """)
+        self.btn_detener_grabacion.clicked.connect(self.detener_grabacion)
+
+        layout_panel.addWidget(self.btn_detener_grabacion)
+
+
+        self.lbl_estado_ensayo = QtWidgets.QLabel("Ensayo: detenido")
+        self.lbl_estado_ensayo.setStyleSheet("""
+            QLabel {
+                font-size: 13px;
+                font-weight: bold;
+                color: #dddddd;
+                background-color: #1a1a1a;
+                border: 1px solid #555555;
+                padding: 4px;
+            }
+        """)
+        layout_panel.addWidget(self.lbl_estado_ensayo)
 
         # =====================================================
         # CANALES COMPLETOS: CH1 a CH8
@@ -465,6 +533,34 @@ class ScopeV2(QtWidgets.QMainWindow):
                 }
             """)
 
+    def iniciar_grabacion(self):
+        nombre, ok = QtWidgets.QInputDialog.getText(
+            self,
+            "Nuevo ensayo",
+            "Nombre del ensayo:"
+        )
+
+        if not ok:
+            return
+
+        ruta = self.grabador.iniciar(nombre)
+
+        self.btn_grabar.setEnabled(False)
+        self.btn_detener_grabacion.setEnabled(True)
+        self.lbl_estado_ensayo.setText(f"Ensayo: grabando\n{ruta}")
+
+
+    def detener_grabacion(self):
+        ruta = self.grabador.detener()
+
+        self.btn_grabar.setEnabled(True)
+        self.btn_detener_grabacion.setEnabled(False)
+
+        if ruta is not None:
+            self.lbl_estado_ensayo.setText(f"Ensayo guardado:\n{ruta}")
+        else:
+            self.lbl_estado_ensayo.setText("Ensayo: detenido")
+
     def seleccionar_canal(self, canal):
         self.canal_actual = canal
         self.titulo.setText(f"Osciloscopio LIVE | CH{canal + 1}")
@@ -495,9 +591,6 @@ class ScopeV2(QtWidgets.QMainWindow):
     # =====================================================
 
     def recibir_bloque(self, bloque):
-        if not self.run_activo:
-            return
-
         if bloque is None:
             return
 
@@ -505,6 +598,13 @@ class ScopeV2(QtWidgets.QMainWindow):
             return
 
         if bloque.shape[1] < CH_PHY:
+            return
+
+        # La grabación debe seguir aunque la pantalla esté en STOP
+        self.grabador.guardar_bloque(bloque)
+
+        # Si está en STOP, no actualizamos la gráfica
+        if not self.run_activo:
             return
 
         data = bloque.astype(np.float32)
@@ -532,7 +632,7 @@ class ScopeV2(QtWidgets.QMainWindow):
             self.wr = end % MAX_POINTS
 
         self.refresh_plot()
-
+        
     def get_y_all_from_buffer(self):
         if self.filled:
             y_all = np.vstack((self.buffer[self.wr:, :], self.buffer[:self.wr, :]))

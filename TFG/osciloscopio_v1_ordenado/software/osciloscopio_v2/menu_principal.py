@@ -3,6 +3,7 @@ from pyqtgraph.Qt import QtWidgets, QtCore
 from fuente_live import FuenteLiveSerial
 from scope import ScopeV2
 from fft_live import FFTLiveV2
+from scope_replay import ScopeReplayV2
 
 
 class MenuPrincipalV2(QtWidgets.QMainWindow):
@@ -86,6 +87,7 @@ class MenuPrincipalV2(QtWidgets.QMainWindow):
         # Conexión de botones
         self.btn_live.clicked.connect(self.abrir_scope_live)
         self.btn_fft_live.clicked.connect(self.abrir_fft_live)
+        self.btn_replay.clicked.connect(self.abrir_replay)
 
     def abrir_scope_live(self):
         if not self.fuente_live.activo:
@@ -100,3 +102,17 @@ class MenuPrincipalV2(QtWidgets.QMainWindow):
 
         self.fft_live = FFTLiveV2(fuente_live=self.fuente_live)
         self.fft_live.showMaximized()
+
+    def abrir_replay(self):
+        ruta, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            "Abrir ensayo grabado",
+            "ensayos_guardados",
+            "Archivos CSV (*.csv)"
+        )
+
+        if ruta == "":
+            return
+
+        self.scope_replay = ScopeReplayV2(ruta)
+        self.scope_replay.showMaximized()
