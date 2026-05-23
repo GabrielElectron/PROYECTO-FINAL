@@ -1,9 +1,18 @@
 from pyqtgraph.Qt import QtWidgets, QtCore
 
+from fuente_live import FuenteLiveSerial
+from scope import ScopeV2
+from fft_live import FFTLiveV2
+
 
 class MenuPrincipalV2(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
+
+        self.fuente_live = FuenteLiveSerial(puerto="COM3", baudrate=921600)
+
+        self.scope_live = None
+        self.fft_live = None
 
         self.setWindowTitle("Osciloscopio V2 - Menú principal")
 
@@ -73,3 +82,21 @@ class MenuPrincipalV2(QtWidgets.QMainWindow):
                 background-color: white;
             }
         """)
+
+        # Conexión de botones
+        self.btn_live.clicked.connect(self.abrir_scope_live)
+        self.btn_fft_live.clicked.connect(self.abrir_fft_live)
+
+    def abrir_scope_live(self):
+        if not self.fuente_live.activo:
+            self.fuente_live.iniciar()
+
+        self.scope_live = ScopeV2(fuente_live=self.fuente_live)
+        self.scope_live.showMaximized()
+
+    def abrir_fft_live(self):
+        if not self.fuente_live.activo:
+            self.fuente_live.iniciar()
+
+        self.fft_live = FFTLiveV2(fuente_live=self.fuente_live)
+        self.fft_live.showMaximized()
