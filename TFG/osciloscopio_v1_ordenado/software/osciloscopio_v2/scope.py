@@ -4,8 +4,10 @@ import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtWidgets, QtCore
 
-
 FS_HZ = 32000
+CH_PHY = 8
+MAX_POINTS = FS_HZ * 2
+MAX_DISPLAY_POINTS = 2000
 
 
 class ScopeV2(QtWidgets.QMainWindow):
@@ -15,6 +17,14 @@ class ScopeV2(QtWidgets.QMainWindow):
         self.fuente_live = fuente_live
         self.canal_actual = 0
         self.run_activo = True
+
+        self.buffer = np.zeros((MAX_POINTS, CH_PHY), dtype=np.float32)
+        self.wr = 0
+        self.filled = False
+
+        self.channel_coupling = ["DC"] * CH_PHY
+        self.channel_volts_per_div = [1.0] * CH_PHY
+        self.channel_names = [f"CH{i + 1}" for i in range(CH_PHY)]
 
         self.setWindowTitle("Osciloscopio V2 - LIVE")
 
@@ -54,7 +64,24 @@ class ScopeV2(QtWidgets.QMainWindow):
         self.plot_scope.setLabel("bottom", "Tiempo", units="ms")
         self.plot_scope.showGrid(x=True, y=True)
 
-        self.curva_scope = self.plot_scope.plot(pen=pg.mkPen(width=2))
+        self.channel_colors = [
+            (255, 220, 0),     # CH1 amarillo
+            (0, 255, 0),       # CH2 verde
+            (0, 200, 255),     # CH3 celeste
+            (255, 80, 80),     # CH4 rojo
+            (255, 0, 255),     # CH5 magenta
+            (255, 140, 0),     # CH6 naranja
+            (180, 120, 255),   # CH7 violeta
+            (255, 255, 255),   # CH8 blanco/gris
+        ]
+
+        self.curvas = []
+
+        for ch in range(CH_PHY):
+            curva = self.plot_scope.plot(
+                pen=pg.mkPen(self.channel_colors[ch], width=1)
+            )
+            self.curvas.append(curva)
 
         zona_grafica.addWidget(self.titulo)
         zona_grafica.addWidget(self.subtitulo)
@@ -287,25 +314,82 @@ class ScopeV2(QtWidgets.QMainWindow):
         if bloque.shape[0] == 0:
             return
 
-        if bloque.shape[1] <= self.canal_actual:
+        if bloque.shape[1] < CH_PHY:
             return
 
-        y = bloque[:, self.canal_actual]
+        data = bloque.astype(np.float32)
+
+        n = data.shape[0]
+
+        if n >= MAX_POINTS:
+            self.buffer[:, :] = data[-MAX_POINTS:, :]
+            self.wr = 0
+            self.filled = True
+        else:
+            end = self.wr + n
+
+            if end <= MAX_POINTS:
+                self.buffer[self.wr:end, :] = data
+
+                if end == MAX_POINTS:
+                    self.filled = True
+            else:
+                first = MAX_POINTS - self.wr
+                self.buffer[self.wr:, :] = data[:first, :]
+                self.buffer[:end % MAX_POINTS, :] = data[first:]
+                self.filled = True
+
+            self.wr = end % MAX_POINTS
+
+        self.refresh_plot()
+
+    def get_y_all_from_buffer(self):
+        if self.filled:
+            y_all = np.vstack((self.buffer[self.wr:, :], self.buffer[:self.wr, :]))
+        else:
+            y_all = self.buffer[:self.wr, :]
+
+        return y_all
+    
+    def refresh_plot(self):
+        y_all = self.get_y_all_from_buffer()
+
+        if y_all.shape[0] == 0:
+            return
 
         n_muestras_mostrar = int((self.tiempo_ms / 1000.0) * FS_HZ)
+        n_muestras_mostrar = max(2, min(n_muestras_mostrar, y_all.shape[0]))
 
-        if n_muestras_mostrar > len(y):
-            n_muestras_mostrar = len(y)
+        y_visible = y_all[-n_muestras_mostrar:, :]
 
-        y_mostrar = y[-n_muestras_mostrar:]
+        x_ms = (np.arange(y_visible.shape[0]) / FS_HZ) * 1000.0
 
-        x_ms = (np.arange(len(y_mostrar)) / FS_HZ) * 1000.0
+        step = max(1, y_visible.shape[0] // MAX_DISPLAY_POINTS)
 
-        self.curva_scope.setData(x_ms, y_mostrar)
+        x_plot = x_ms[::step]
+        y_plot = y_visible[::step, :]
+
+        for ch in range(CH_PHY):
+            y = y_plot[:, ch]
+
+            coupling = self.channel_coupling[ch]
+
+            if coupling == "OFF":
+                self.curvas[ch].setData([], [])
+                continue
+
+            if coupling == "AC":
+                y = y - np.mean(y)
+
+            y_display = y / self.channel_volts_per_div[ch]
+
+            self.curvas[ch].setData(x_plot, y_display)
+
         self.plot_scope.setXRange(0, self.tiempo_ms)
 
-        self.calcular_mediciones(y_mostrar)
-
+        # Por ahora las mediciones del panel derecho quedan para el canal seleccionado.
+        self.calcular_mediciones(y_visible[:, self.canal_actual])
+    
     def calcular_mediciones(self, y):
         if len(y) == 0:
             return
