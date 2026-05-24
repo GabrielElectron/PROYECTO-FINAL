@@ -2,6 +2,7 @@
 
 import numpy as np
 import csv
+import os
 
 
 class FuenteReplayCSV:
@@ -14,6 +15,9 @@ class FuenteReplayCSV:
         self.data = None
 
     def cargar(self):
+        if not os.path.exists(self.ruta_archivo):
+            raise FileNotFoundError(f"No existe el archivo: {self.ruta_archivo}")
+
         tiempos = []
         canales = []
 
@@ -37,6 +41,9 @@ class FuenteReplayCSV:
 
         self.t_s = np.array(tiempos, dtype=np.float64)
         self.data = np.array(canales, dtype=np.float32)
+
+        if self.data.size == 0:
+            raise ValueError("El archivo CSV no tiene datos válidos para reproducir.")
 
         return self.data
 
