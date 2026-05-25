@@ -100,9 +100,6 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.plot.getAxis("left").setTextPen(pg.mkPen("#bbbbbb"))
         self.plot.getAxis("bottom").setTextPen(pg.mkPen("#bbbbbb"))
 
-        # Leyenda dentro de la gráfica
-        self.plot.addLegend(offset=(10, 10))
-
         self.splitter.addWidget(self.plot)
 
         # Panel lateral de controles
@@ -244,6 +241,32 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         btn_mecanicas.clicked.connect(self.mostrar_mecanicas)
         panel_layout.addWidget(btn_mecanicas)
 
+        panel_layout.addSpacing(12)
+
+        lbl_comparacion = QtWidgets.QLabel("Comparación por fase")
+        lbl_comparacion.setAlignment(QtCore.Qt.AlignCenter)
+        lbl_comparacion.setStyleSheet("""
+            QLabel {
+                font-size: 15px;
+                font-weight: bold;
+                color: #ffffff;
+                padding-top: 8px;
+            }
+        """)
+        panel_layout.addWidget(lbl_comparacion)
+
+        btn_va_ia = QtWidgets.QPushButton("Va + Ia")
+        btn_va_ia.clicked.connect(self.mostrar_va_ia)
+        panel_layout.addWidget(btn_va_ia)
+
+        btn_vb_ib = QtWidgets.QPushButton("Vb + Ib")
+        btn_vb_ib.clicked.connect(self.mostrar_vb_ib)
+        panel_layout.addWidget(btn_vb_ib)
+
+        btn_vc_ic = QtWidgets.QPushButton("Vc + Ic")
+        btn_vc_ic.clicked.connect(self.mostrar_vc_ic)
+        panel_layout.addWidget(btn_vc_ic)
+
         panel_layout.addStretch()
 
         # Scroll para el panel lateral
@@ -307,7 +330,6 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.data_plot = data[::step, :]
 
         self.plot.clear()
-        self.plot.addLegend(offset=(10, 10))
         self.curves = []
 
         for ch in range(CH_PHY):
@@ -406,3 +428,24 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.labels_estado[ch].setText(
             f"Esc: {self.channel_scale[ch]:.2f} | Off: {self.channel_offset[ch]:.2f}"
         )
+
+    def mostrar_va_ia(self):
+        for ch in range(CH_PHY):
+            activo = ch in [0, 3]  # Va + Ia
+            self.channel_enabled[ch] = activo
+            self.checkboxes[ch].setChecked(activo)
+        self.actualizar_grafica()
+
+    def mostrar_vb_ib(self):
+        for ch in range(CH_PHY):
+            activo = ch in [1, 4]  # Vb + Ib
+            self.channel_enabled[ch] = activo
+            self.checkboxes[ch].setChecked(activo)
+        self.actualizar_grafica()
+
+    def mostrar_vc_ic(self):
+        for ch in range(CH_PHY):
+            activo = ch in [2, 5]  # Vc + Ic
+            self.channel_enabled[ch] = activo
+            self.checkboxes[ch].setChecked(activo)
+        self.actualizar_grafica()
