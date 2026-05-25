@@ -55,6 +55,10 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.t_s = None
         self.t_inicio_visible = 0.0
         self.ventana_tiempo_s = None
+        self.cursor_a = None
+        self.cursor_b = None
+        self.lbl_cursores = None
+        self.cursores_visibles = True
 
         self.setWindowTitle("Replay de ensayo - Osciloscopio V2")
 
@@ -101,6 +105,33 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.plot.getAxis("bottom").setPen(pg.mkPen("#888888"))
         self.plot.getAxis("left").setTextPen(pg.mkPen("#bbbbbb"))
         self.plot.getAxis("bottom").setTextPen(pg.mkPen("#bbbbbb"))
+
+        # Cursores verticales de tiempo
+        self.cursor_a = pg.InfiniteLine(
+            pos=0.0,
+            angle=90,
+            movable=True,
+            pen=pg.mkPen((255, 255, 255), width=1)
+        )
+
+        self.cursor_b = pg.InfiniteLine(
+            pos=0.02,
+            angle=90,
+            movable=True,
+            pen=pg.mkPen((255, 180, 0), width=1)
+        )
+
+        self.plot.addItem(self.cursor_a)
+        self.plot.addItem(self.cursor_b)
+
+        self.cursor_a.setZValue(1000)
+        self.cursor_b.setZValue(1000)
+
+        self.cursor_a.setVisible(self.cursores_visibles)
+        self.cursor_b.setVisible(self.cursores_visibles)
+
+        self.cursor_a.sigPositionChanged.connect(self.actualizar_info_cursores)
+        self.cursor_b.sigPositionChanged.connect(self.actualizar_info_cursores)
 
         self.splitter.addWidget(self.plot)
 
@@ -354,6 +385,54 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         """)
         panel_layout.addWidget(self.lbl_ventana_tiempo)
 
+        panel_layout.addSpacing(12)
+
+        lbl_cursores_titulo = QtWidgets.QLabel("Cursores de tiempo")
+        lbl_cursores_titulo.setAlignment(QtCore.Qt.AlignCenter)
+        lbl_cursores_titulo.setStyleSheet("""
+            QLabel {
+                font-size: 15px;
+                font-weight: bold;
+                color: #ffffff;
+                padding-top: 8px;
+            }
+        """)
+        panel_layout.addWidget(lbl_cursores_titulo)
+
+        self.chk_mostrar_cursores = QtWidgets.QCheckBox("Mostrar cursores")
+        self.chk_mostrar_cursores.setChecked(True)
+        self.chk_mostrar_cursores.stateChanged.connect(self.toggle_cursores)
+        self.chk_mostrar_cursores.setStyleSheet("""
+            QCheckBox {
+                color: #dddddd;
+                font-size: 13px;
+                padding: 4px;
+            }
+        """)
+        panel_layout.addWidget(self.chk_mostrar_cursores)
+
+        self.lbl_cursores = QtWidgets.QLabel("A: 0.000 s | B: 0.020 s\nΔt: 0.020 s | f: 50.00 Hz")
+        self.lbl_cursores.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_cursores.setStyleSheet("""
+            QLabel {
+                color: #dddddd;
+                font-size: 12px;
+                padding: 6px;
+                border: 1px solid #333333;
+                border-radius: 4px;
+                background-color: #151515;
+            }
+        """)
+        panel_layout.addWidget(self.lbl_cursores)
+
+        btn_cursores_inicio = QtWidgets.QPushButton("Cursores al inicio")
+        btn_cursores_inicio.clicked.connect(self.cursores_al_inicio)
+        panel_layout.addWidget(btn_cursores_inicio)
+
+        btn_cursores_vista = QtWidgets.QPushButton("Cursores en vista actual")
+        btn_cursores_vista.clicked.connect(self.cursores_en_vista_actual)
+        panel_layout.addWidget(btn_cursores_vista)
+
         panel_layout.addStretch()
 
         # Scroll para el panel lateral
@@ -433,9 +512,17 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
             self.curves.append(curve)
 
+        # Volver a agregar los cursores porque self.plot.clear() los borra
+        self.plot.addItem(self.cursor_a)
+        self.plot.addItem(self.cursor_b)
+
+        self.cursor_a.setZValue(1000)
+        self.cursor_b.setZValue(1000)
+
         duracion = self.t_s[-1] - self.t_s[0] if len(self.t_s) > 1 else 0
         self.titulo.setText(f"Replay de ensayo grabado | {duracion:.2f} s")
         self.actualizar_vista_tiempo()
+        self.cursores_al_inicio()
 
     def actualizar_grafica(self):
         if self.data_plot is None or self.t_plot is None:
@@ -645,3 +732,62 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
             )
 
         self.actualizar_vista_tiempo()
+
+    def actualizar_info_cursores(self):
+        if self.cursor_a is None or self.cursor_b is None:
+            return
+
+        t_a = float(self.cursor_a.value())
+        t_b = float(self.cursor_b.value())
+
+        dt = abs(t_b - t_a)
+
+        if dt > 0:
+            frecuencia = 1.0 / dt
+            texto_f = f"{frecuencia:.2f} Hz"
+        else:
+            texto_f = "---"
+
+        if self.lbl_cursores is not None:
+            self.lbl_cursores.setText(
+                f"A: {t_a:.6f} s | B: {t_b:.6f} s\n"
+                f"Δt: {dt:.6f} s | f: {texto_f}"
+            )
+
+    def cursores_al_inicio(self):
+        if self.t_s is None or len(self.t_s) < 2:
+            return
+
+        t_min = float(self.t_s[0])
+        t_max = float(self.t_s[-1])
+        duracion = t_max - t_min
+
+        separacion = min(0.02, duracion / 4.0)
+
+        self.cursor_a.setValue(t_min)
+        self.cursor_b.setValue(t_min + separacion)
+
+        self.actualizar_info_cursores()
+
+    def cursores_en_vista_actual(self):
+        x_range = self.plot.viewRange()[0]
+        t_ini = float(x_range[0])
+        t_fin = float(x_range[1])
+        ancho = t_fin - t_ini
+
+        self.cursor_a.setValue(t_ini + ancho * 0.25)
+        self.cursor_b.setValue(t_ini + ancho * 0.75)
+
+        self.actualizar_info_cursores()
+
+    def toggle_cursores(self, state):
+        self.cursores_visibles = state == QtCore.Qt.Checked
+
+        if self.cursor_a is not None:
+            self.cursor_a.setVisible(self.cursores_visibles)
+
+        if self.cursor_b is not None:
+            self.cursor_b.setVisible(self.cursores_visibles)
+
+        if self.lbl_cursores is not None:
+            self.lbl_cursores.setVisible(self.cursores_visibles)
