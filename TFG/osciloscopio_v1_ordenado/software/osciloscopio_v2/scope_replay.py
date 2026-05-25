@@ -53,6 +53,8 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.data_plot = None
         self.t_plot = None
         self.t_s = None
+        self.t_inicio_visible = 0.0
+        self.ventana_tiempo_s = None
 
         self.setWindowTitle("Replay de ensayo - Osciloscopio V2")
 
@@ -267,6 +269,59 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         btn_vc_ic.clicked.connect(self.mostrar_vc_ic)
         panel_layout.addWidget(btn_vc_ic)
 
+        panel_layout.addSpacing(12)
+
+        lbl_tiempo = QtWidgets.QLabel("Navegación de tiempo")
+        lbl_tiempo.setAlignment(QtCore.Qt.AlignCenter)
+        lbl_tiempo.setStyleSheet("""
+            QLabel {
+                font-size: 15px;
+                font-weight: bold;
+                color: #ffffff;
+                padding-top: 8px;
+            }
+        """)
+        panel_layout.addWidget(lbl_tiempo)
+
+        btn_ver_todo = QtWidgets.QPushButton("Ver todo el ensayo")
+        btn_ver_todo.clicked.connect(self.ver_todo_el_ensayo)
+        panel_layout.addWidget(btn_ver_todo)
+
+        fila_zoom = QtWidgets.QHBoxLayout()
+
+        btn_zoom_menos = QtWidgets.QPushButton("- Zoom")
+        btn_zoom_menos.clicked.connect(self.zoom_out_tiempo)
+        fila_zoom.addWidget(btn_zoom_menos)
+
+        btn_zoom_mas = QtWidgets.QPushButton("+ Zoom")
+        btn_zoom_mas.clicked.connect(self.zoom_in_tiempo)
+        fila_zoom.addWidget(btn_zoom_mas)
+
+        panel_layout.addLayout(fila_zoom)
+
+        fila_mover = QtWidgets.QHBoxLayout()
+
+        btn_izq = QtWidgets.QPushButton("← Tiempo")
+        btn_izq.clicked.connect(self.mover_tiempo_izquierda)
+        fila_mover.addWidget(btn_izq)
+
+        btn_der = QtWidgets.QPushButton("Tiempo →")
+        btn_der.clicked.connect(self.mover_tiempo_derecha)
+        fila_mover.addWidget(btn_der)
+
+        panel_layout.addLayout(fila_mover)
+
+        self.lbl_ventana_tiempo = QtWidgets.QLabel("Ventana: todo")
+        self.lbl_ventana_tiempo.setAlignment(QtCore.Qt.AlignCenter)
+        self.lbl_ventana_tiempo.setStyleSheet("""
+            QLabel {
+                color: #aaaaaa;
+                font-size: 12px;
+                padding: 4px;
+            }
+        """)
+        panel_layout.addWidget(self.lbl_ventana_tiempo)
+
         panel_layout.addStretch()
 
         # Scroll para el panel lateral
@@ -348,6 +403,7 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         duracion = self.t_s[-1] - self.t_s[0] if len(self.t_s) > 1 else 0
         self.titulo.setText(f"Replay de ensayo grabado | {duracion:.2f} s")
+        self.actualizar_vista_tiempo()
 
     def actualizar_grafica(self):
         if self.data_plot is None or self.t_plot is None:
@@ -449,3 +505,91 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
             self.channel_enabled[ch] = activo
             self.checkboxes[ch].setChecked(activo)
         self.actualizar_grafica()
+
+    def actualizar_vista_tiempo(self):
+        if self.t_s is None or len(self.t_s) < 2:
+            return
+
+        t_min = float(self.t_s[0])
+        t_max = float(self.t_s[-1])
+        duracion = t_max - t_min
+
+        if self.ventana_tiempo_s is None:
+            self.plot.setXRange(t_min, t_max, padding=0)
+            self.lbl_ventana_tiempo.setText("Ventana: todo")
+            return
+
+        if self.ventana_tiempo_s >= duracion:
+            self.ventana_tiempo_s = None
+            self.plot.setXRange(t_min, t_max, padding=0)
+            self.lbl_ventana_tiempo.setText("Ventana: todo")
+            return
+
+        # Limitar inicio visible para no salirnos del ensayo
+        self.t_inicio_visible = max(t_min, min(self.t_inicio_visible, t_max - self.ventana_tiempo_s))
+
+        t_fin_visible = self.t_inicio_visible + self.ventana_tiempo_s
+
+        self.plot.setXRange(self.t_inicio_visible, t_fin_visible, padding=0)
+
+        self.lbl_ventana_tiempo.setText(
+            f"Ventana: {self.ventana_tiempo_s:.2f} s | "
+            f"{self.t_inicio_visible:.2f} a {t_fin_visible:.2f} s"
+        )
+
+    def ver_todo_el_ensayo(self):
+        self.ventana_tiempo_s = None
+        self.actualizar_vista_tiempo()
+
+    def zoom_in_tiempo(self):
+        if self.t_s is None or len(self.t_s) < 2:
+            return
+
+        t_min = float(self.t_s[0])
+        t_max = float(self.t_s[-1])
+        duracion = t_max - t_min
+
+        if self.ventana_tiempo_s is None:
+            self.ventana_tiempo_s = duracion / 2.0
+            self.t_inicio_visible = t_min
+        else:
+            self.ventana_tiempo_s /= 2.0
+
+        # No dejar que la ventana sea demasiado chica
+        self.ventana_tiempo_s = max(self.ventana_tiempo_s, 0.02)
+
+        self.actualizar_vista_tiempo()
+
+    def zoom_out_tiempo(self):
+        if self.t_s is None or len(self.t_s) < 2:
+            return
+
+        t_min = float(self.t_s[0])
+        t_max = float(self.t_s[-1])
+        duracion = t_max - t_min
+
+        if self.ventana_tiempo_s is None:
+            return
+
+        self.ventana_tiempo_s *= 2.0
+
+        if self.ventana_tiempo_s >= duracion:
+            self.ventana_tiempo_s = None
+
+        self.actualizar_vista_tiempo()
+
+    def mover_tiempo_izquierda(self):
+        if self.ventana_tiempo_s is None:
+            return
+
+        paso = self.ventana_tiempo_s * 0.5
+        self.t_inicio_visible -= paso
+        self.actualizar_vista_tiempo()
+
+    def mover_tiempo_derecha(self):
+        if self.ventana_tiempo_s is None:
+            return
+
+        paso = self.ventana_tiempo_s * 0.5
+        self.t_inicio_visible += paso
+        self.actualizar_vista_tiempo()
