@@ -311,6 +311,38 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         panel_layout.addLayout(fila_mover)
 
+        fila_ventanas_1 = QtWidgets.QHBoxLayout()
+
+        btn_20ms = QtWidgets.QPushButton("20 ms")
+        btn_20ms.clicked.connect(lambda: self.set_ventana_tiempo(0.020))
+        fila_ventanas_1.addWidget(btn_20ms)
+
+        btn_100ms = QtWidgets.QPushButton("100 ms")
+        btn_100ms.clicked.connect(lambda: self.set_ventana_tiempo(0.100))
+        fila_ventanas_1.addWidget(btn_100ms)
+
+        btn_500ms = QtWidgets.QPushButton("500 ms")
+        btn_500ms.clicked.connect(lambda: self.set_ventana_tiempo(0.500))
+        fila_ventanas_1.addWidget(btn_500ms)
+
+        panel_layout.addLayout(fila_ventanas_1)
+
+        fila_ventanas_2 = QtWidgets.QHBoxLayout()
+
+        btn_1s = QtWidgets.QPushButton("1 s")
+        btn_1s.clicked.connect(lambda: self.set_ventana_tiempo(1.0))
+        fila_ventanas_2.addWidget(btn_1s)
+
+        btn_5s = QtWidgets.QPushButton("5 s")
+        btn_5s.clicked.connect(lambda: self.set_ventana_tiempo(5.0))
+        fila_ventanas_2.addWidget(btn_5s)
+
+        btn_10s = QtWidgets.QPushButton("10 s")
+        btn_10s.clicked.connect(lambda: self.set_ventana_tiempo(10.0))
+        fila_ventanas_2.addWidget(btn_10s)
+
+        panel_layout.addLayout(fila_ventanas_2)
+
         self.lbl_ventana_tiempo = QtWidgets.QLabel("Ventana: todo")
         self.lbl_ventana_tiempo.setAlignment(QtCore.Qt.AlignCenter)
         self.lbl_ventana_tiempo.setStyleSheet("""
@@ -592,4 +624,24 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         paso = self.ventana_tiempo_s * 0.5
         self.t_inicio_visible += paso
+        self.actualizar_vista_tiempo()
+
+    def set_ventana_tiempo(self, ventana_s):
+        if self.t_s is None or len(self.t_s) < 2:
+            return
+
+        t_min = float(self.t_s[0])
+        t_max = float(self.t_s[-1])
+        duracion = t_max - t_min
+
+        if ventana_s >= duracion:
+            self.ventana_tiempo_s = None
+            self.t_inicio_visible = t_min
+        else:
+            self.ventana_tiempo_s = ventana_s
+            self.t_inicio_visible = max(
+                t_min,
+                min(self.t_inicio_visible, t_max - self.ventana_tiempo_s)
+            )
+
         self.actualizar_vista_tiempo()
