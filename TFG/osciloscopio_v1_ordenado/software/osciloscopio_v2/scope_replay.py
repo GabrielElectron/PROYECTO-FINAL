@@ -63,6 +63,7 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         self.titulo = QtWidgets.QLabel("Replay de ensayo grabado")
         self.titulo.setAlignment(QtCore.Qt.AlignCenter)
+        self.titulo.setFixedHeight(40)
         self.titulo.setStyleSheet("""
             QLabel {
                 font-size: 26px;
@@ -73,6 +74,7 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         self.subtitulo = QtWidgets.QLabel(ruta_archivo)
         self.subtitulo.setAlignment(QtCore.Qt.AlignCenter)
+        self.subtitulo.setFixedHeight(25)
         self.subtitulo.setStyleSheet("""
             QLabel {
                 font-size: 14px;
@@ -83,9 +85,9 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         layout_principal.addWidget(self.titulo)
         layout_principal.addWidget(self.subtitulo)
 
-        # Contenedor horizontal: gráfica + panel lateral
-        layout_centro = QtWidgets.QHBoxLayout()
-        layout_principal.addLayout(layout_centro)
+        # Contenedor redimensionable: gráfica + panel lateral
+        self.splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+        layout_principal.addWidget(self.splitter, stretch=1)
 
         self.plot = pg.PlotWidget()
         self.plot.setBackground("k")
@@ -101,11 +103,11 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         # Leyenda dentro de la gráfica
         self.plot.addLegend(offset=(10, 10))
 
-        layout_centro.addWidget(self.plot, stretch=1)
+        self.splitter.addWidget(self.plot)
 
         # Panel lateral de controles
         self.panel = QtWidgets.QFrame()
-        self.panel.setFixedWidth(220)
+        self.panel.setMinimumWidth(260)
         self.panel.setStyleSheet("""
             QFrame {
                 background-color: #1a1a1a;
@@ -147,24 +149,76 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         panel_layout.addWidget(lbl_canales)
 
         self.checkboxes = []
+        self.labels_estado = []
 
         for ch in range(CH_PHY):
+            color = self.channel_colors[ch]
+
+            fila = QtWidgets.QFrame()
+            fila.setStyleSheet("""
+                QFrame {
+                    border: 1px solid #333333;
+                    border-radius: 6px;
+                    background-color: #151515;
+                    margin-bottom: 4px;
+                }
+            """)
+
+            fila_layout = QtWidgets.QVBoxLayout(fila)
+            fila_layout.setContentsMargins(6, 4, 6, 4)
+            fila_layout.setSpacing(4)
+
             cb = QtWidgets.QCheckBox(f"CH{ch + 1}  {self.channel_names[ch]}")
             cb.setChecked(True)
-
-            color = self.channel_colors[ch]
             cb.setStyleSheet(f"""
                 QCheckBox {{
                     color: rgb({color[0]}, {color[1]}, {color[2]});
                     font-size: 14px;
-                    padding: 4px;
+                    font-weight: bold;
+                    padding: 2px;
                 }}
             """)
-
             cb.stateChanged.connect(lambda state, ch=ch: self.on_channel_toggled(ch, state))
 
             self.checkboxes.append(cb)
-            panel_layout.addWidget(cb)
+            fila_layout.addWidget(cb)
+
+            lbl_estado = QtWidgets.QLabel("Esc: 1.00 | Off: 0.00")
+            lbl_estado.setStyleSheet("""
+                QLabel {
+                    color: #aaaaaa;
+                    font-size: 11px;
+                    padding-left: 6px;
+                }
+            """)
+            fila_layout.addWidget(lbl_estado)
+            self.labels_estado.append(lbl_estado)
+
+            botones_layout = QtWidgets.QHBoxLayout()
+
+            btn_esc_menos = QtWidgets.QPushButton("-Esc")
+            btn_esc_menos.clicked.connect(lambda _, ch=ch: self.disminuir_escala(ch))
+            botones_layout.addWidget(btn_esc_menos)
+
+            btn_esc_mas = QtWidgets.QPushButton("+Esc")
+            btn_esc_mas.clicked.connect(lambda _, ch=ch: self.aumentar_escala(ch))
+            botones_layout.addWidget(btn_esc_mas)
+
+            btn_bajar = QtWidgets.QPushButton("↓")
+            btn_bajar.clicked.connect(lambda _, ch=ch: self.bajar_offset(ch))
+            botones_layout.addWidget(btn_bajar)
+
+            btn_subir = QtWidgets.QPushButton("↑")
+            btn_subir.clicked.connect(lambda _, ch=ch: self.subir_offset(ch))
+            botones_layout.addWidget(btn_subir)
+
+            fila_layout.addLayout(botones_layout)
+
+            btn_reset = QtWidgets.QPushButton("Reset canal")
+            btn_reset.clicked.connect(lambda _, ch=ch: self.reset_canal(ch))
+            fila_layout.addWidget(btn_reset)
+
+            panel_layout.addWidget(fila)
 
         panel_layout.addSpacing(12)
 
@@ -192,7 +246,40 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         panel_layout.addStretch()
 
-        layout_centro.addWidget(self.panel)
+        # Scroll para el panel lateral
+        self.scroll_panel = QtWidgets.QScrollArea()
+        self.scroll_panel.setWidgetResizable(True)
+        self.scroll_panel.setWidget(self.panel)
+        self.scroll_panel.setMinimumWidth(280)
+
+        self.scroll_panel.setStyleSheet("""
+            QScrollArea {
+                background-color: #1a1a1a;
+                border-left: 1px solid #333333;
+            }
+            QScrollBar:vertical {
+                background: #222222;
+                width: 12px;
+                margin: 0px;
+            }
+            QScrollBar::handle:vertical {
+                background: #555555;
+                min-height: 20px;
+                border-radius: 5px;
+            }
+            QScrollBar::handle:vertical:hover {
+                background: #777777;
+            }
+        """)
+
+        self.splitter.addWidget(self.scroll_panel)
+
+        # Tamaño inicial: gráfica grande + panel lateral más ancho
+        self.splitter.setSizes([1300, 280])
+
+        # Permite contraer el panel si querés más espacio para la gráfica
+        self.splitter.setCollapsible(0, False)
+        self.splitter.setCollapsible(1, True)
 
         self.setStyleSheet("""
             QMainWindow {
@@ -288,3 +375,34 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
             self.channel_enabled[ch] = activo
             self.checkboxes[ch].setChecked(activo)
         self.actualizar_grafica()
+
+    def aumentar_escala(self, ch):
+        self.channel_scale[ch] *= 1.25
+        self.actualizar_label_estado(ch)
+        self.actualizar_grafica()
+
+    def disminuir_escala(self, ch):
+        self.channel_scale[ch] /= 1.25
+        self.actualizar_label_estado(ch)
+        self.actualizar_grafica()
+
+    def subir_offset(self, ch):
+        self.channel_offset[ch] += 0.1
+        self.actualizar_label_estado(ch)
+        self.actualizar_grafica()
+
+    def bajar_offset(self, ch):
+        self.channel_offset[ch] -= 0.1
+        self.actualizar_label_estado(ch)
+        self.actualizar_grafica()
+
+    def reset_canal(self, ch):
+        self.channel_scale[ch] = 1.0
+        self.channel_offset[ch] = 0.0
+        self.actualizar_label_estado(ch)
+        self.actualizar_grafica()
+
+    def actualizar_label_estado(self, ch):
+        self.labels_estado[ch].setText(
+            f"Esc: {self.channel_scale[ch]:.2f} | Off: {self.channel_offset[ch]:.2f}"
+        )
