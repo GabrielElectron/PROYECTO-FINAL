@@ -5,6 +5,7 @@ import pyqtgraph as pg
 from pyqtgraph.Qt import QtWidgets, QtCore
 
 from fuente_replay import FuenteReplayCSV
+from mediciones_v2 import calcular_mediciones_basicas, formatear_mediciones
 
 
 FS_HZ = 32000
@@ -58,7 +59,9 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         self.cursor_a = None
         self.cursor_b = None
         self.lbl_cursores = None
-        self.cursores_visibles = True
+        self.cursores_visibles = False
+        self.lbl_mediciones = None
+
 
         self.setWindowTitle("Replay de ensayo - Osciloscopio V2")
 
@@ -121,8 +124,8 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
             pen=pg.mkPen((255, 180, 0), width=1)
         )
 
-        self.plot.addItem(self.cursor_a)
-        self.plot.addItem(self.cursor_b)
+        self.cursor_a.setVisible(self.cursores_visibles)
+        self.cursor_b.setVisible(self.cursores_visibles)
 
         self.cursor_a.setZValue(1000)
         self.cursor_b.setZValue(1000)
@@ -433,6 +436,39 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         btn_cursores_vista.clicked.connect(self.cursores_en_vista_actual)
         panel_layout.addWidget(btn_cursores_vista)
 
+        panel_layout.addSpacing(12)
+
+        lbl_mediciones_titulo = QtWidgets.QLabel("Mediciones ventana visible")
+        lbl_mediciones_titulo.setAlignment(QtCore.Qt.AlignCenter)
+        lbl_mediciones_titulo.setStyleSheet("""
+            QLabel {
+                font-size: 15px;
+                font-weight: bold;
+                color: #ffffff;
+                padding-top: 8px;
+            }
+        """)
+        panel_layout.addWidget(lbl_mediciones_titulo)
+
+        self.lbl_mediciones = QtWidgets.QLabel("Sin mediciones")
+        self.lbl_mediciones.setAlignment(QtCore.Qt.AlignLeft)
+        self.lbl_mediciones.setWordWrap(True)
+        self.lbl_mediciones.setStyleSheet("""
+            QLabel {
+                color: #dddddd;
+                font-size: 11px;
+                padding: 6px;
+                border: 1px solid #333333;
+                border-radius: 4px;
+                background-color: #151515;
+            }
+        """)
+        panel_layout.addWidget(self.lbl_mediciones)
+
+        btn_actualizar_mediciones = QtWidgets.QPushButton("Actualizar mediciones")
+        btn_actualizar_mediciones.clicked.connect(self.actualizar_mediciones_visibles)
+        panel_layout.addWidget(btn_actualizar_mediciones)
+
         panel_layout.addStretch()
 
         # Scroll para el panel lateral
@@ -536,6 +572,8 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
             else:
                 self.curves[ch].setData([], [])
 
+        self.actualizar_mediciones_visibles()
+
     def on_channel_toggled(self, ch, state):
         self.channel_enabled[ch] = state == QtCore.Qt.Checked
         self.actualizar_grafica()
@@ -636,6 +674,7 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
         if self.ventana_tiempo_s is None:
             self.plot.setXRange(t_min, t_max, padding=0)
             self.lbl_ventana_tiempo.setText("Ventana: todo")
+            self.actualizar_mediciones_visibles()
             return
 
         if self.ventana_tiempo_s >= duracion:
@@ -655,6 +694,7 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
             f"Ventana: {self.ventana_tiempo_s:.2f} s | "
             f"{self.t_inicio_visible:.2f} a {t_fin_visible:.2f} s"
         )
+        self.actualizar_mediciones_visibles()
 
     def ver_todo_el_ensayo(self):
         self.ventana_tiempo_s = None
@@ -791,3 +831,45 @@ class ScopeReplayV2(QtWidgets.QMainWindow):
 
         if self.lbl_cursores is not None:
             self.lbl_cursores.setVisible(self.cursores_visibles)
+
+    def actualizar_mediciones_visibles(self):
+        if self.data_plot is None or self.t_plot is None:
+            return
+
+        if self.lbl_mediciones is None:
+            return
+
+        x_range = self.plot.viewRange()[0]
+        t_ini = float(x_range[0])
+        t_fin = float(x_range[1])
+
+        mask = (self.t_plot >= t_ini) & (self.t_plot <= t_fin)
+
+        if not np.any(mask):
+            self.lbl_mediciones.setText("No hay datos en la ventana visible.")
+            return
+
+        lineas = []
+
+        for ch in range(CH_PHY):
+            if not self.channel_enabled[ch]:
+                continue
+
+            y = self.data_plot[mask, ch]
+
+            if y.size == 0:
+                continue
+
+            mediciones = calcular_mediciones_basicas(y)
+
+            texto = formatear_mediciones(
+                f"CH{ch + 1} {self.channel_names[ch]}",
+                mediciones
+            )
+
+            lineas.append(texto)
+
+        if len(lineas) == 0:
+            self.lbl_mediciones.setText("No hay canales activos.")
+        else:
+            self.lbl_mediciones.setText("\n\n".join(lineas))
