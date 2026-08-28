@@ -17,7 +17,7 @@ interfaz serie, con salida binaria por USB para procesarla en Python.
 | Encoder A | GP6 |
 | Encoder B | GP7 |
 | HX711 SCK | GP2 |
-| HX711 DT/DOUT | GP3 |
+| HX711 DT/DOUT | GP9 |
 
 GP19 no se utiliza con el AD7606 clasico. `PAR/SER/BYTE SEL` debe estar a nivel
 alto, `OS0..OS2` a GND y `VDRIVE` a 3.3 V. Las masas de ambas placas deben estar
@@ -74,7 +74,7 @@ debajo de los canales analogicos. La ventana de calculo es de 20 ms y puede
 cambiarse con `--speed-window-ms`. Las entradas usan los pull-ups internos de la Pico;
 las señales del encoder no deben superar 3,3 V.
 
-El HX711 se lee de forma asincrona en GP2 (SCK) y GP3 (DT). Hasta realizar la
+El HX711 se lee de forma asincrona en GP10 (SCK) y GP9 (DT). Hasta realizar la
 calibracion, el visualizador presenta cuentas relativas a la primera lectura
 valida. Con el brazo de palanca de 0,50 m, despues de calibrar la fuerza se
 calculara el torque como `T [N m] = F [N] * 0,50 m`.

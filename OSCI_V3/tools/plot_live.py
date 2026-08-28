@@ -2,8 +2,10 @@
 
 import argparse
 from collections import deque
+from itertools import islice
 import math
 import threading
+import time
 
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
@@ -14,6 +16,9 @@ from capture import ENCODER_COUNTS_PER_REV, FRAME, MAGIC, crc16_ccitt
 
 SAMPLE_RATE_HZ = 10_000
 HX711_NOT_READY = -(1 << 31)
+HX711_COUNTS_PER_GRAM = 104.59993038674033
+STANDARD_GRAVITY_M_S2 = 9.80665
+TORQUE_ARM_LENGTH_M = 0.5
 # Relacion entre la magnitud real y la tension medida por cada canal del ADC.
 # CH4, CH5 y CH6 quedan con ganancia nominal hasta medir sus factores reales.
 CHANNEL_SCALE_FACTORS = (98.50, 98.50, 98.50, 2.125, 2.125, 2.125, 1.0, 1.0)
@@ -247,7 +252,7 @@ def main():
         channel_1_layout.setContentsMargins(10, 7, 10, 9)
         channel_1_layout.setSpacing(5)
 
-        channel_1_header = QtWidgets.QLabel("CH1 (V1)")
+        channel_1_header = QtWidgets.QLabel("CH1 (VAB)")
         channel_1_header.setStyleSheet(
             "color: #ffff00; border: none; font-size: 16px; font-weight: bold;"
         )
@@ -333,7 +338,7 @@ def main():
         channel_2_layout.setContentsMargins(10, 7, 10, 9)
         channel_2_layout.setSpacing(5)
 
-        channel_2_header = QtWidgets.QLabel("CH2 (V2)")
+        channel_2_header = QtWidgets.QLabel("CH2 (VBC)")
         channel_2_header.setStyleSheet(
             "color: #00ffff; border: none; font-size: 16px; font-weight: bold;"
         )
@@ -495,7 +500,7 @@ def main():
             channel_3_rms_button,
             channel_3_volts_div,
             default_ch3_volts_div,
-        ) = create_channel_box("CH3 (V3)", "#ff00ff")
+        ) = create_channel_box("CH3 (VCA)", "#ff00ff")
         # CH3 representa una tension escalada x48,95; 100 V/div permite verla
         # completa al iniciar sin perder las escalas menores del selector.
         channel_3_volts_div.setCurrentIndex(channel_3_volts_div.findData(100.0))
@@ -601,64 +606,6 @@ def main():
         time_layout.addWidget(time_window_label)
         channels_grid.addWidget(time_box, 4, 0)
 
-        def create_measurement_box(title, unit):
-            measurement_box = QtWidgets.QFrame()
-            measurement_box.setObjectName("measurementBox")
-            measurement_box.setFixedHeight(channel_1_box.sizeHint().height())
-            measurement_box.setSizePolicy(
-                QtWidgets.QSizePolicy.Policy.Expanding,
-                QtWidgets.QSizePolicy.Policy.Fixed,
-            )
-            measurement_box.setStyleSheet(
-                "QFrame#measurementBox {"
-                " background: #25282e; border: 1px solid #ffffff;"
-                " border-radius: 4px;"
-                "}"
-            )
-            measurement_layout = QtWidgets.QVBoxLayout(measurement_box)
-            measurement_layout.setContentsMargins(10, 7, 10, 9)
-            measurement_layout.setSpacing(5)
-
-            measurement_header = QtWidgets.QLabel(title)
-            measurement_header.setWordWrap(True)
-            measurement_header.setStyleSheet(
-                "color: #ffffff; border: none; font-size: 15px;"
-                " font-weight: bold;"
-            )
-            measurement_layout.addWidget(measurement_header)
-
-            measurement_value = QtWidgets.QLabel(
-                f"-- {unit}" if unit else "--"
-            )
-            measurement_value.setAlignment(
-                QtCore.Qt.AlignmentFlag.AlignLeft
-                | QtCore.Qt.AlignmentFlag.AlignVCenter
-            )
-            measurement_value.setStyleSheet(
-                "color: #ffffff; border: none; font-size: 17px;"
-                " font-weight: bold;"
-            )
-            measurement_layout.addWidget(measurement_value)
-            return measurement_box, measurement_value
-
-        active_power_box, active_power_label = create_measurement_box(
-            "POTENCIA ACTIVA", "W"
-        )
-        apparent_power_box, apparent_power_label = create_measurement_box(
-            "POTENCIA APARENTE", "VA"
-        )
-        reactive_power_box, reactive_power_label = create_measurement_box(
-            "POTENCIA REACTIVA", "var"
-        )
-        channels_grid.addWidget(active_power_box, 4, 1)
-        channels_grid.addWidget(apparent_power_box, 5, 0)
-        channels_grid.addWidget(reactive_power_box, 5, 1)
-
-        power_factor_box, power_factor_label = create_measurement_box(
-            "FACTOR DE POTENCIA", ""
-        )
-        channels_grid.addWidget(power_factor_box, 6, 0, 1, 2)
-
         motor_box = QtWidgets.QFrame()
         motor_box.setObjectName("motorBox")
         motor_box.setFixedHeight(channel_1_box.sizeHint().height())
@@ -695,7 +642,7 @@ def main():
             )
             motor_layout.addWidget(motor_value_label)
 
-        channels_grid.addWidget(motor_box, 7, 0)
+        channels_grid.addWidget(motor_box, 4, 1)
 
         mechanical_box = QtWidgets.QFrame()
         mechanical_box.setObjectName("mechanicalBox")
@@ -714,13 +661,34 @@ def main():
         mechanical_layout.setContentsMargins(10, 7, 10, 9)
         mechanical_layout.setSpacing(5)
 
+        mechanical_header_row = QtWidgets.QHBoxLayout()
+        mechanical_header_row.setContentsMargins(0, 0, 0, 0)
+        mechanical_header_row.setSpacing(8)
+
         mechanical_header = QtWidgets.QLabel("MECANICA")
         mechanical_header.setStyleSheet(
             "color: #ffffff; border: none; font-size: 16px; font-weight: bold;"
         )
-        mechanical_layout.addWidget(mechanical_header)
+        mechanical_header_row.addWidget(mechanical_header)
+        mechanical_header_row.addStretch(1)
 
-        torque_label = QtWidgets.QLabel("Torque: -- N m")
+        tare_button = QtWidgets.QPushButton("TARA")
+        tare_button.setFixedSize(92, 30)
+        tare_button.setToolTip("Usar el promedio de los ultimos 2 s como cero")
+        tare_button.setStyleSheet(
+            "QPushButton {"
+            " background: #178a43; color: #ffffff;"
+            " border: 2px solid #39d978; border-radius: 4px;"
+            " padding: 0; text-align: center;"
+            " font-size: 14px; font-weight: bold;"
+            "}"
+            "QPushButton:hover { background: #20a653; color: #ffffff; }"
+            "QPushButton:pressed { background: #106b33; color: #ffffff; }"
+        )
+        mechanical_header_row.addWidget(tare_button)
+        mechanical_layout.addLayout(mechanical_header_row)
+
+        torque_label = QtWidgets.QLabel("Torque: -- N·m")
         mechanical_power_label = QtWidgets.QLabel("Potencia mec.: -- W")
         for mechanical_value_label in (torque_label, mechanical_power_label):
             mechanical_value_label.setAlignment(
@@ -733,7 +701,76 @@ def main():
             )
             mechanical_layout.addWidget(mechanical_value_label)
 
-        channels_grid.addWidget(mechanical_box, 7, 1)
+        channels_grid.addWidget(mechanical_box, 5, 0, 1, 2)
+
+        load_cell_box = QtWidgets.QFrame()
+        load_cell_box.setObjectName("loadCellBox")
+        load_cell_box.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        load_cell_box.setStyleSheet(
+            "QFrame#loadCellBox {"
+            " background: #25282e; border: 1px solid #ff8040;"
+            " border-radius: 4px;"
+            "}"
+        )
+        load_cell_layout = QtWidgets.QGridLayout(load_cell_box)
+        load_cell_layout.setContentsMargins(10, 7, 10, 9)
+        load_cell_layout.setHorizontalSpacing(18)
+        load_cell_layout.setVerticalSpacing(4)
+
+        load_cell_header = QtWidgets.QLabel("CELDA DE CARGA (HX711)")
+        load_cell_header.setStyleSheet(
+            "color: #ff8040; border: none; font-size: 16px; font-weight: bold;"
+        )
+        load_cell_layout.addWidget(load_cell_header, 0, 0, 1, 2)
+
+        load_raw_label = QtWidgets.QLabel("Crudo actual: -- cuentas")
+        load_zero_label = QtWidgets.QLabel("Cero: -- cuentas")
+        load_average_label = QtWidgets.QLabel("Diferencia prom.: -- cuentas")
+        load_noise_label = QtWidgets.QLabel("Ruido pico a pico: -- cuentas")
+        load_mass_label = QtWidgets.QLabel("Carga calibrada: -- g")
+        for load_value_label in (
+            load_raw_label,
+            load_zero_label,
+            load_average_label,
+            load_noise_label,
+            load_mass_label,
+        ):
+            load_value_label.setStyleSheet(
+                "color: #ffffff; border: none; font-size: 15px;"
+                " font-weight: bold;"
+            )
+        load_cell_layout.addWidget(load_raw_label, 1, 0)
+        load_cell_layout.addWidget(load_zero_label, 1, 1)
+        load_cell_layout.addWidget(load_average_label, 2, 0)
+        load_cell_layout.addWidget(load_noise_label, 2, 1)
+        load_cell_layout.addWidget(load_mass_label, 3, 0, 1, 2)
+        channels_grid.addWidget(load_cell_box, 6, 0, 1, 2)
+
+        def tare_load_cell():
+            averaging_samples = round(2.0 * SAMPLE_RATE_HZ)
+            with lock:
+                recent_samples = list(islice(reversed(history), averaging_samples))
+                raw_values = [
+                    sample[10]
+                    for sample in recent_samples
+                    if sample[10] != HX711_NOT_READY
+                ]
+                if raw_values:
+                    reader.hx711_zero = round(sum(raw_values) / len(raw_values))
+
+            if not raw_values:
+                tare_button.setText("SIN DATOS")
+            else:
+                tare_button.setText("TARA OK")
+                load_zero_label.setText(
+                    f"Cero: {reader.hx711_zero:d} cuentas"
+                )
+            QtCore.QTimer.singleShot(1200, lambda: tare_button.setText("TARA"))
+
+        tare_button.clicked.connect(tare_load_cell)
 
         def start_test_recording():
             record_test_button.setEnabled(False)
@@ -904,19 +941,19 @@ def main():
         # Segundo eje Y para superponer la carga sin mezclar su escala con RPM.
         encoder_plot.showAxis("right")
         load_axis = encoder_plot.getAxis("right")
-        load_axis.setLabel("Torque sin calibrar", units="cuentas")
+        load_axis.setLabel("Carga", units="kg")
         load_axis.setPen(pg.mkPen("#ff8040"))
         load_axis.setTextPen(pg.mkPen("#ff8040"))
         load_view = pg.ViewBox()
         encoder_plot.scene().addItem(load_view)
         load_axis.linkToView(load_view)
         load_view.setXLink(encoder_plot)
-        load_view.setYRange(0, 50_000, padding=0)
+        load_view.setYRange(0.0, 1.0, padding=0)
         load_view.setMouseEnabled(x=False, y=False)
         load_view.setMenuEnabled(False)
         load_curve = pg.PlotCurveItem(pen=pg.mkPen("#ff8040", width=2))
         load_view.addItem(load_curve)
-        encoder_plot.legend.addItem(load_curve, "Torque/carga")
+        encoder_plot.legend.addItem(load_curve, "Carga")
 
         def align_load_view():
             load_view.setGeometry(encoder_plot.vb.sceneBoundingRect())
@@ -969,11 +1006,21 @@ def main():
             return values
 
         displayed_samples = []
+        last_mechanical_update = -math.inf
 
         def update():
-            nonlocal displayed_samples
+            nonlocal displayed_samples, last_mechanical_update
+            visible_seconds = time_per_div.currentData() * 20.0 / 1000.0
+            visible_sample_count = max(2, round(SAMPLE_RATE_HZ * visible_seconds))
+            speed_window_samples = max(
+                1, round(SAMPLE_RATE_HZ * args.speed_window_ms / 1000.0)
+            )
+            requested_sample_count = visible_sample_count + speed_window_samples
             with lock:
-                live_samples = list(history)
+                live_samples = list(
+                    islice(reversed(history), requested_sample_count)
+                )
+                live_samples.reverse()
                 valid = reader.valid_frames
                 busy_timeouts = reader.busy_timeouts
                 buffer_overflows = reader.buffer_overflows
@@ -987,8 +1034,13 @@ def main():
             if not samples:
                 return
 
-            visible_seconds = time_per_div.currentData() * 20.0 / 1000.0
-            visible_sample_count = max(2, round(SAMPLE_RATE_HZ * visible_seconds))
+            now = time.monotonic()
+            mechanical_update_due = (
+                now - last_mechanical_update >= 0.5
+            )
+            if mechanical_update_due:
+                last_mechanical_update = now
+
             if len(samples) > visible_sample_count:
                 samples = samples[-visible_sample_count:]
 
@@ -996,9 +1048,6 @@ def main():
             visible_indices = range(0, len(samples), stride)
             visible = [samples[index] for index in visible_indices]
             last_sequence = visible[-1][0]
-            speed_window_samples = max(
-                1, round(SAMPLE_RATE_HZ * args.speed_window_ms / 1000.0)
-            )
             x = []
             y = [[] for _ in range(8)]
             encoder_y = []
@@ -1041,125 +1090,6 @@ def main():
                         reader.hx711_zero = hx711_value
                     load_y.append(reader.hx711_zero - hx711_value)
                 previous_sequence = sample[0]
-            ch1_finite_values = [value for value in y[0] if math.isfinite(value)]
-            ch1_rms = (
-                math.sqrt(
-                    sum(value * value for value in ch1_finite_values)
-                    / len(ch1_finite_values)
-                )
-                if ch1_finite_values else math.nan
-            )
-            channel_1_box.value_header.setText(
-                f"CH1 (V1) = {ch1_rms:.0f} V"
-                if math.isfinite(ch1_rms) else "CH1 (V1) = -- V"
-            )
-            ch2_finite_values = [value for value in y[1] if math.isfinite(value)]
-            ch2_rms = (
-                math.sqrt(
-                    sum(value * value for value in ch2_finite_values)
-                    / len(ch2_finite_values)
-                )
-                if ch2_finite_values else math.nan
-            )
-            channel_2_box.value_header.setText(
-                f"CH2 (V2) = {ch2_rms:.0f} V"
-                if math.isfinite(ch2_rms) else "CH2 (V2) = -- V"
-            )
-            ch3_finite_values = [value for value in y[2] if math.isfinite(value)]
-            ch3_rms = (
-                math.sqrt(
-                    sum(value * value for value in ch3_finite_values)
-                    / len(ch3_finite_values)
-                )
-                if ch3_finite_values else math.nan
-            )
-            channel_3_box.value_header.setText(
-                f"CH3 (V3) = {ch3_rms:.0f} V"
-                if math.isfinite(ch3_rms) else "CH3 (V3) = -- V"
-            )
-            current_rms_values = []
-            for channel_index, channel_box, channel_label in (
-                (3, channel_4_box, "CH4 (I1)"),
-                (4, channel_5_box, "CH5 (I2)"),
-                (5, channel_6_box, "CH6 (I3)"),
-            ):
-                finite_values = [
-                    value for value in y[channel_index]
-                    if math.isfinite(value)
-                ]
-                current_rms = (
-                    math.sqrt(
-                        sum(value * value for value in finite_values)
-                        / len(finite_values)
-                    )
-                    if finite_values else math.nan
-                )
-                current_rms_values.append(current_rms)
-                channel_box.value_header.setText(
-                    f"{channel_label} = {current_rms:.2f} A"
-                    if math.isfinite(current_rms)
-                    else f"{channel_label} = -- A"
-                )
-
-            # Potencia activa trifasica instantanea. Los pares V/I provienen
-            # de la misma conversion simultanea del AD7606.
-            instantaneous_active_power = [
-                voltage_1 * current_1
-                + voltage_2 * current_2
-                + voltage_3 * current_3
-                for voltage_1, voltage_2, voltage_3,
-                current_1, current_2, current_3
-                in zip(y[0], y[1], y[2], y[3], y[4], y[5])
-                if all(
-                    math.isfinite(value)
-                    for value in (
-                        voltage_1, voltage_2, voltage_3,
-                        current_1, current_2, current_3,
-                    )
-                )
-            ]
-            if instantaneous_active_power:
-                active_power = (
-                    sum(instantaneous_active_power)
-                    / len(instantaneous_active_power)
-                )
-                active_power_label.setText(f"{active_power:.1f} W")
-            else:
-                active_power = math.nan
-                active_power_label.setText("-- W")
-
-            voltage_rms_values = (ch1_rms, ch2_rms, ch3_rms)
-            if all(
-                math.isfinite(value)
-                for value in (*voltage_rms_values, *current_rms_values)
-            ):
-                apparent_power = sum(
-                    voltage_rms * current_rms
-                    for voltage_rms, current_rms
-                    in zip(voltage_rms_values, current_rms_values)
-                )
-                apparent_power_label.setText(f"{apparent_power:.1f} VA")
-
-                if math.isfinite(active_power):
-                    reactive_power = math.sqrt(
-                        max(0.0, apparent_power ** 2 - active_power ** 2)
-                    )
-                    reactive_power_label.setText(f"{reactive_power:.1f} var")
-                    if apparent_power > 0.0:
-                        power_factor = min(
-                            1.0, abs(active_power) / apparent_power
-                        )
-                        power_factor_label.setText(f"{power_factor:.3f}")
-                    else:
-                        power_factor_label.setText("--")
-                else:
-                    reactive_power_label.setText("-- var")
-                    power_factor_label.setText("--")
-            else:
-                apparent_power_label.setText("-- VA")
-                reactive_power_label.setText("-- var")
-                power_factor_label.setText("--")
-
             y[0] = apply_channel_controls(
                 0, y[0], channel_1_mode_buttons, channel_1_volts_div,
                 default_ch1_volts_div, channel_1_rms_button, ch1_rms_curve,
@@ -1203,20 +1133,84 @@ def main():
             for curve, values in zip(curves, y):
                 curve.setData(x, values, connect="finite")
             encoder_curve.setData(x, encoder_y, connect="finite")
-            load_curve.setData(x, load_y, connect="finite")
-            current_speed = next(
-                (value for value in reversed(encoder_y) if math.isfinite(value)),
-                math.nan,
+            load_curve.setData(
+                x,
+                [value / HX711_COUNTS_PER_GRAM / 1000.0 for value in load_y],
+                connect="finite",
             )
-            if math.isfinite(current_speed):
-                motor_speed_label.setText(f"Velocidad: {current_speed:.1f} RPM")
-                motor_frequency_label.setText(
-                    f"Frecuencia: "
-                    f"{abs(current_speed) * args.motor_poles / 120.0:.2f} Hz"
+            if mechanical_update_due:
+                raw_load_values = [
+                    sample[10]
+                    for sample in visible
+                    if sample[10] != HX711_NOT_READY
+                ]
+                net_load_values = [
+                    value for value in load_y if math.isfinite(value)
+                ]
+                load_mass_grams = math.nan
+                torque_nm = math.nan
+                if raw_load_values and reader.hx711_zero is not None:
+                    average_load_counts = (
+                        sum(net_load_values) / len(net_load_values)
+                    )
+                    load_mass_grams = (
+                        average_load_counts / HX711_COUNTS_PER_GRAM
+                    )
+                    torque_nm = (
+                        load_mass_grams / 1000.0
+                        * STANDARD_GRAVITY_M_S2
+                        * TORQUE_ARM_LENGTH_M
+                    )
+                    load_raw_label.setText(
+                        f"Crudo actual: {raw_load_values[-1]:d} cuentas"
+                    )
+                    load_zero_label.setText(
+                        f"Cero: {reader.hx711_zero:d} cuentas"
+                    )
+                    load_average_label.setText(
+                        f"Diferencia prom.: {average_load_counts:.1f} cuentas"
+                    )
+                    load_mass_label.setText(
+                        f"Carga calibrada: {load_mass_grams:.2f} g"
+                    )
+                    load_noise_label.setText(
+                        f"Ruido pico a pico: "
+                        f"{max(raw_load_values) - min(raw_load_values):d} cuentas"
+                    )
+                else:
+                    load_raw_label.setText("Crudo actual: -- cuentas")
+                    load_zero_label.setText("Cero: -- cuentas")
+                    load_average_label.setText("Diferencia prom.: -- cuentas")
+                    load_noise_label.setText("Ruido pico a pico: -- cuentas")
+                    load_mass_label.setText("Carga calibrada: -- g")
+                current_speed = next(
+                    (value for value in reversed(encoder_y) if math.isfinite(value)),
+                    math.nan,
                 )
-            else:
-                motor_speed_label.setText("Velocidad: -- RPM")
-                motor_frequency_label.setText("Frecuencia: -- Hz")
+                if math.isfinite(current_speed):
+                    motor_speed_label.setText(f"Velocidad: {current_speed:.1f} RPM")
+                    motor_frequency_label.setText(
+                        f"Frecuencia: "
+                        f"{abs(current_speed) * args.motor_poles / 120.0:.2f} Hz"
+                    )
+                else:
+                    motor_speed_label.setText("Velocidad: -- RPM")
+                    motor_frequency_label.setText("Frecuencia: -- Hz")
+                if math.isfinite(torque_nm):
+                    torque_label.setText(f"Torque: {torque_nm:.3f} N·m")
+                    if math.isfinite(current_speed):
+                        mechanical_power_w = (
+                            abs(torque_nm)
+                            * 2.0 * math.pi * abs(current_speed) / 60.0
+                        )
+                        mechanical_power_label.setText(
+                            f"Potencia mec.: {mechanical_power_w:.1f} W"
+                        )
+                    else:
+                        mechanical_power_label.setText("Potencia mec.: -- W")
+                else:
+                    torque_label.setText("Torque: -- N·m")
+                    mechanical_power_label.setText("Potencia mec.: -- W")
             status.setText(
                 f"Validas: {valid} | Huecos: {sequence_gaps} | "
                 f"Timeout BUSY: {busy_timeouts} | Buffer lleno: {buffer_overflows} | "

@@ -7,12 +7,15 @@
 
 #include "ad7606_config.h"
 #include "hardware/gpio.h"
+#include "hardware/pio.h"
 #include "pico/time.h"
+#include "quadrature_encoder.pio.h"
 
 namespace {
 
 constexpr uint16_t FRAME_MAGIC = 0xA55A;
 constexpr size_t CHANNEL_COUNT = 8;
+constexpr size_t HX711_MEDIAN_WINDOW = 5;
 // 4096 tramas proporcionan unos 409 ms de margen a 10 kS/s. Las pausas del
 // planificador USB/Windows pueden superar facilmente los 12,8 ms que ofrecian
 // las 256 entradas anteriores.
@@ -41,22 +44,12 @@ std::atomic<uint32_t> write_index{0};
 std::atomic<uint32_t> read_index{0};
 std::atomic<bool> adc_ready{false};
 std::atomic<bool> host_connected{false};
-std::atomic<int32_t> encoder_count{0};
 std::atomic<int32_t> hx711_raw{INT32_MIN};
-volatile uint8_t encoder_previous_state = 0;
-
-void encoderInterrupt() {
-  static constexpr int8_t TRANSITION[16] = {
-      0, 1, -1, 0, -1, 0, 0, 1,
-      1, 0, 0, -1, 0, -1, 1, 0,
-  };
-  const uint8_t current_state =
-      (gpio_get(adc_config::PIN_ENCODER_A) << 1) |
-      gpio_get(adc_config::PIN_ENCODER_B);
-  const uint8_t transition = (encoder_previous_state << 2) | current_state;
-  encoder_previous_state = current_state;
-  encoder_count.fetch_add(TRANSITION[transition], std::memory_order_relaxed);
-}
+int32_t hx711_recent[HX711_MEDIAN_WINDOW]{};
+size_t hx711_recent_count = 0;
+size_t hx711_recent_index = 0;
+PIO encoder_pio = pio1;
+uint encoder_state_machine = 0;
 
 uint16_t crc16Ccitt(const uint8_t* data, size_t length) {
   uint16_t crc = 0xFFFF;
@@ -128,16 +121,18 @@ void configureAd7606() {
   delayMicroseconds(10);
 }
 
-void configureEncoder() {
-  pinMode(adc_config::PIN_ENCODER_A, INPUT_PULLUP);
-  pinMode(adc_config::PIN_ENCODER_B, INPUT_PULLUP);
-  encoder_previous_state =
-      (gpio_get(adc_config::PIN_ENCODER_A) << 1) |
-      gpio_get(adc_config::PIN_ENCODER_B);
-  attachInterrupt(digitalPinToInterrupt(adc_config::PIN_ENCODER_A),
-                  encoderInterrupt, CHANGE);
-  attachInterrupt(digitalPinToInterrupt(adc_config::PIN_ENCODER_B),
-                  encoderInterrupt, CHANGE);
+void configureEncoderPio() {
+  encoder_state_machine = pio_claim_unused_sm(encoder_pio, true);
+  pio_add_program(encoder_pio, &quadrature_encoder_program);
+  quadrature_encoder_program_init(
+      encoder_pio, encoder_state_machine, adc_config::PIN_ENCODER_A, 0);
+}
+
+int32_t readEncoderCount() {
+  if constexpr (!adc_config::ENABLE_ENCODER) {
+    return 0;
+  }
+  return quadrature_encoder_get_count(encoder_pio, encoder_state_machine);
 }
 
 void configureHx711() {
@@ -146,36 +141,65 @@ void configureHx711() {
   gpio_put(adc_config::PIN_HX711_SCK, false);
 }
 
+int32_t filterHx711Median(int32_t sample) {
+  hx711_recent[hx711_recent_index] = sample;
+  hx711_recent_index = (hx711_recent_index + 1) % HX711_MEDIAN_WINDOW;
+  if (hx711_recent_count < HX711_MEDIAN_WINDOW) {
+    ++hx711_recent_count;
+  }
+
+  int32_t ordered[HX711_MEDIAN_WINDOW]{};
+  for (size_t i = 0; i < hx711_recent_count; ++i) {
+    ordered[i] = hx711_recent[i];
+  }
+  for (size_t i = 1; i < hx711_recent_count; ++i) {
+    const int32_t value = ordered[i];
+    size_t position = i;
+    while (position > 0 && ordered[position - 1] > value) {
+      ordered[position] = ordered[position - 1];
+      --position;
+    }
+    ordered[position] = value;
+  }
+  return ordered[hx711_recent_count / 2];
+}
+
 void readHx711IfReady() {
   if (gpio_get(adc_config::PIN_HX711_DT)) {
     return;
   }
 
   uint32_t value = 0;
+  // El HX711 entra en power-down si SCK permanece alto mas de 60 us. Una
+  // interrupcion USB en mitad de la lectura puede alargar el pulso y producir
+  // una conversion espuria, por eso se protege solamente esta seccion corta.
+  noInterrupts();
   for (uint8_t bit = 0; bit < 24; ++bit) {
     gpio_put(adc_config::PIN_HX711_SCK, true);
-    busy_wait_us_32(1);
+    busy_wait_us_32(adc_config::HX711_CLOCK_HALF_PERIOD_US);
     value = (value << 1) | gpio_get(adc_config::PIN_HX711_DT);
     gpio_put(adc_config::PIN_HX711_SCK, false);
-    busy_wait_us_32(1);
+    busy_wait_us_32(adc_config::HX711_CLOCK_HALF_PERIOD_US);
   }
 
   // Pulso 25: canal A, ganancia 128 para la conversion siguiente.
   gpio_put(adc_config::PIN_HX711_SCK, true);
-  busy_wait_us_32(1);
+  busy_wait_us_32(adc_config::HX711_CLOCK_HALF_PERIOD_US);
   gpio_put(adc_config::PIN_HX711_SCK, false);
+  interrupts();
 
   if (value & 0x00800000U) {
     value |= 0xFF000000U;
   }
-  hx711_raw.store(static_cast<int32_t>(value), std::memory_order_relaxed);
+  const int32_t filtered = filterHx711Median(static_cast<int32_t>(value));
+  hx711_raw.store(filtered, std::memory_order_relaxed);
 }
 
 }  // namespace
 
 // Core 0: salida USB binaria.
 void setup() {
-  Serial.begin(1'000'000);
+  Serial.begin(2'000'000);
   configureHx711();
 }
 
@@ -210,7 +234,9 @@ void loop() {
 // Core 1: adquisicion a 10 kS/s (periodo de 100 us).
 void setup1() {
   configureAd7606();
-  configureEncoder();
+  if constexpr (adc_config::ENABLE_ENCODER) {
+    configureEncoderPio();
+  }
   adc_ready.store(true, std::memory_order_release);
 }
 
@@ -261,7 +287,7 @@ void loop1() {
   frame.magic = FRAME_MAGIC;
   frame.sequence = sequence++;
   readChannels(frame.channel);
-  frame.encoder_count = encoder_count.load(std::memory_order_relaxed);
+  frame.encoder_count = readEncoderCount();
   frame.hx711_raw = hx711_raw.load(std::memory_order_relaxed);
   frame.busy_timeouts = busy_timeouts;
   frame.buffer_overflows = buffer_overflows;
