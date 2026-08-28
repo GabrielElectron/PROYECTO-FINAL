@@ -19,7 +19,7 @@ from mediciones import calcular_mediciones
 # CONFIGURACIÓN
 # =====================================================
 
-PORT = "COM8"
+PORT = "COM9"
 BAUD = 2000000
 
 SYNC = b"\xA5\x5A\xC3\x3C"
