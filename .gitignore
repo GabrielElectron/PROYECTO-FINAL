@@ -6,3 +6,4 @@ ensayos_guardados/*.csv
 **/.pio/
 **/ensayos_guardados/*.csv
 TFG/osciloscopio_v2_integrado/
+TFG/prueba_celda_carga_hx711/
