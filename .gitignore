@@ -1,2 +1,8 @@
 TFG/osciloscopio_v1_ordenado/software/osciloscopio_v2/ensayos_guardados/*.csv
 ensayos_guardados/*.csv
+**/__pycache__/
+*.py[cod]
+*.rar
+**/.pio/
+**/ensayos_guardados/*.csv
+TFG/osciloscopio_v2_integrado/
